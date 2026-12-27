@@ -1,0 +1,14 @@
+{
+  "auth": {
+    "providers": {
+      "googleSignIn": {
+        "oAuthBrandDisplayName": "MoneyWise",
+        "supportEmail": "vmasprabhas09@gmail.com",
+        "authorizedRedirectUris": [
+          "https://moneywise-prabhas-2026.firebaseapp.com/__/auth/handler",
+          "http://localhost:5173"
+        ]
+      }
+    }
+  }
+}
