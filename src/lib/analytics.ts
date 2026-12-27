@@ -39,10 +39,18 @@ function computeNoSpendStreak(
   const last7Days: StreakDay[] = [];
   for (let offset = -6; offset <= 0; offset += 1) {
     const date = addCalendarDays(todayStr, offset);
+    const hasSpend = spendDatesSet.has(date);
+    const status: StreakDay['status'] =
+      earliestDate === null || date < earliestDate
+        ? 'untracked'
+        : hasSpend
+          ? 'spend'
+          : 'no-spend';
     last7Days.push({
       date,
       label: formatShortWeekday(date),
-      hasSpend: spendDatesSet.has(date),
+      hasSpend,
+      status,
     });
   }
 
@@ -152,30 +160,56 @@ export function computeDashboardMetrics(
     });
 
   const savedTowardGoal = round2(Math.max(0, currentBalance));
-  const amountRemaining = round2(
-    Math.max(0, state.goal.targetAmount - savedTowardGoal)
-  );
-  const progressPercent =
-    state.goal.targetAmount > 0
-      ? Math.min(100, round2((savedTowardGoal / state.goal.targetAmount) * 100))
-      : 0;
-  const isAchieved = savedTowardGoal >= state.goal.targetAmount;
-  const remainingDays = diffCalendarDays(todayStr, state.goal.targetDate);
-  const dailyNeeded =
-    !isAchieved && remainingDays > 0
-      ? round2(amountRemaining / remainingDays)
-      : null;
+  const goalProgress = state.goal
+    ? (() => {
+        const amountRemaining = round2(
+          Math.max(0, state.goal.targetAmount - savedTowardGoal)
+        );
+        const progressPercent =
+          state.goal.targetAmount > 0
+            ? Math.min(
+                100,
+                round2((savedTowardGoal / state.goal.targetAmount) * 100)
+              )
+            : 0;
+        const isAchieved = savedTowardGoal >= state.goal.targetAmount;
+        const remainingDays = diffCalendarDays(todayStr, state.goal.targetDate);
+        const dailyNeeded =
+          !isAchieved && remainingDays > 0
+            ? round2(amountRemaining / remainingDays)
+            : null;
+        return {
+          savedTowardGoal,
+          amountRemaining,
+          progressPercent,
+          isAchieved,
+          remainingDays,
+          dailyNeeded,
+        };
+      })()
+    : null;
 
-  const limit = state.monthlyBudget.limit;
   const thisMonthSpent = round2(thisMonthSpentSum);
-  const remaining = round2(limit - thisMonthSpent);
-  const usagePercent = limit > 0 ? round2((thisMonthSpent / limit) * 100) : 0;
-  const status: BudgetStatus =
-    usagePercent >= 100
-      ? 'over'
-      : usagePercent >= 75
-        ? 'caution'
-        : 'on-track';
+  const monthlyBudget = state.monthlyBudget
+    ? (() => {
+        const limit = state.monthlyBudget.limit;
+        const remaining = round2(limit - thisMonthSpent);
+        const usagePercent = limit > 0 ? round2((thisMonthSpent / limit) * 100) : 0;
+        const status: BudgetStatus =
+          usagePercent >= 100
+            ? 'over'
+            : usagePercent >= 75
+              ? 'caution'
+              : 'on-track';
+        return {
+          limit,
+          thisMonthSpent,
+          remaining,
+          usagePercent,
+          status,
+        };
+      })()
+    : null;
 
   const noSpendStreak = computeNoSpendStreak(state.entries, todayStr);
 
@@ -190,19 +224,19 @@ export function computeDashboardMetrics(
       id: 'quarter-goal',
       title: 'Quarter Way',
       description: 'Reached 25% of your savings goal.',
-      unlocked: progressPercent >= 25,
+      unlocked: goalProgress !== null && goalProgress.progressPercent >= 25,
     },
     {
       id: 'half-goal',
       title: 'Halfway Hero',
       description: 'Reached 50% of your savings goal.',
-      unlocked: progressPercent >= 50,
+      unlocked: goalProgress !== null && goalProgress.progressPercent >= 50,
     },
     {
       id: 'goal-crusher',
       title: 'Goal Crusher',
       description: 'Hit 100% of your target savings goal.',
-      unlocked: isAchieved,
+      unlocked: goalProgress !== null && goalProgress.isAchieved,
     },
     {
       id: 'streak-3',
@@ -214,7 +248,10 @@ export function computeDashboardMetrics(
       id: 'budget-boss',
       title: 'Budget Boss',
       description: 'Tracked spending this month within your budget limit.',
-      unlocked: thisMonthSpent > 0 && thisMonthSpent <= limit,
+      unlocked:
+        monthlyBudget !== null &&
+        thisMonthSpent > 0 &&
+        thisMonthSpent <= monthlyBudget.limit,
     },
   ];
 
@@ -225,21 +262,8 @@ export function computeDashboardMetrics(
     thisWeekSpent,
     previousWeekSpent,
     categoryBreakdown,
-    goalProgress: {
-      savedTowardGoal,
-      amountRemaining,
-      progressPercent,
-      isAchieved,
-      remainingDays,
-      dailyNeeded,
-    },
-    monthlyBudget: {
-      limit,
-      thisMonthSpent,
-      remaining,
-      usagePercent,
-      status,
-    },
+    goalProgress,
+    monthlyBudget,
     noSpendStreak,
     badges,
   };

@@ -12,6 +12,18 @@ import { round2 } from './currency';
 const MAX_AMOUNT = 10_000_000;
 const MAX_NOTE_LENGTH = 160;
 const MAX_GOAL_TITLE_LENGTH = 60;
+const MAX_NAME_LENGTH = 40;
+
+export function validateStudentName(raw: string): ValidationResult<string> {
+  const cleaned = typeof raw === 'string' ? raw.trim() : '';
+  if (cleaned.length > MAX_NAME_LENGTH) {
+    return {
+      ok: false,
+      error: `Name must be ${MAX_NAME_LENGTH} characters or fewer.`,
+    };
+  }
+  return { ok: true, value: cleaned };
+}
 
 /**
  * Strict Gregorian YYYY-MM-DD calendar date validation.

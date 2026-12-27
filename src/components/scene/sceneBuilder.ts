@@ -52,6 +52,7 @@ const COIN_SLOTS: CoinSlot[] = [
 ];
 
 const BUDGET_COLORS: Record<MoneyWiseScene3DProps['budgetStatus'], number> = {
+  unset: 0x3b5bff, // Cobalt Blue when no budget cap set yet
   'on-track': 0xb8f26b, // Electric Mint
   caution: 0xffd84d, // Sunny Gold
   over: 0xff6b4a, // Coral Pop
@@ -518,7 +519,7 @@ export function buildMoneyWiseScene(
     }
 
     crownGroup.visible = safeProgress >= 100;
-    targetStatusColor.setHex(BUDGET_COLORS[props.budgetStatus] ?? BUDGET_COLORS['on-track']);
+    targetStatusColor.setHex(BUDGET_COLORS[props.budgetStatus] ?? BUDGET_COLORS.unset);
   }
 
   function triggerImpulse(type: EntryType): void {

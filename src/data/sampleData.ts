@@ -109,7 +109,7 @@ export function createSampleState(
   ];
 
   return {
-    version: 1,
+    version: 2,
     studentName: 'Kabir',
     entries: rawEntries,
     goal: {

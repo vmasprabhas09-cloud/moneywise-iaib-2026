@@ -15,6 +15,7 @@ import {
   TransactionEntry,
 } from '../../types/moneywise';
 import { formatInr } from '../../lib/currency';
+import { playSfx } from '../../lib/sound';
 
 interface EntryHistoryListProps {
   entries: TransactionEntry[];
@@ -93,7 +94,10 @@ export function EntryHistoryList({
         <button
           type="button"
           data-testid="filter-clear-btn"
-          onClick={onClearFilter}
+          onClick={() => {
+            playSfx('click');
+            onClearFilter();
+          }}
           disabled={!hasActiveFilter}
           className="zine-btn inline-flex items-center gap-1.5 rounded-xl bg-[#F3EFE4] px-3 py-1.5 text-xs font-extrabold text-[#18181B] hover:bg-[#FFD84D] disabled:cursor-not-allowed disabled:opacity-50"
         >
@@ -293,7 +297,10 @@ export function EntryHistoryList({
                       type="button"
                       data-testid="entry-edit-btn"
                       aria-label={`Edit ${entry.category} entry from ${entry.date}`}
-                      onClick={() => onEditEntry(entry)}
+                      onClick={() => {
+                        playSfx('click');
+                        onEditEntry(entry);
+                      }}
                       className="zine-btn inline-flex items-center gap-1 rounded-lg bg-[#F3EFE4] px-2.5 py-1.5 text-xs font-extrabold text-[#18181B] hover:bg-[#FFD84D]"
                     >
                       <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
@@ -304,7 +311,10 @@ export function EntryHistoryList({
                       type="button"
                       data-testid="entry-delete-btn"
                       aria-label={`Delete ${entry.category} entry from ${entry.date}`}
-                      onClick={() => onDeleteEntry(entry.id)}
+                      onClick={() => {
+                        playSfx('delete');
+                        onDeleteEntry(entry.id);
+                      }}
                       className="zine-btn inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1.5 text-xs font-extrabold text-[#C82A0E] hover:bg-[#FFF1EE]"
                     >
                       <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { MoneyWiseScene3DProps } from '../../types/moneywise';
+import { playSfx } from '../../lib/sound';
 import { buildMoneyWiseScene, type MoneyWiseSceneController } from './sceneBuilder';
 
 function round2(value: number): number {
@@ -20,6 +21,10 @@ const BUDGET_BADGE_MAP: Record<
   MoneyWiseScene3DProps['budgetStatus'],
   { label: string; dotClass: string }
 > = {
+  unset: {
+    label: 'Ready',
+    dotClass: 'bg-[#3B5BFF]',
+  },
   'on-track': {
     label: 'On Track',
     dotClass: 'bg-[#B8F26B]',
@@ -116,7 +121,10 @@ export function MoneyWiseScene3D({
 
       controller = buildMoneyWiseScene(canvas, {
         onHoverChange: (hovering) => setIsHovered(hovering),
-        onVaultClick: triggerPulseBadge,
+        onVaultClick: () => {
+          playSfx('jar');
+          triggerPulseBadge();
+        },
       });
       controllerRef.current = controller;
       controller.updateState(latestPropsRef.current);
@@ -186,21 +194,24 @@ export function MoneyWiseScene3D({
   }, [lastImpulse]);
 
   const handleResetView = () => {
+    playSfx('click');
     controllerRef.current?.resetView();
   };
 
   const handleSpinJar = () => {
+    playSfx('jar');
     controllerRef.current?.triggerSpin();
     triggerPulseBadge();
   };
 
   const formattedBalance = formatInrDisplay(currentBalance);
-  const formattedTarget = formatInrDisplay(goalTarget);
-  const budgetMeta = BUDGET_BADGE_MAP[budgetStatus] ?? BUDGET_BADGE_MAP['on-track'];
+  const displayTitle = goalTitle.trim() ? goalTitle : 'Your Vault';
+  const formattedTarget = goalTarget !== null ? formatInrDisplay(goalTarget) : 'No goal set';
+  const budgetMeta = BUDGET_BADGE_MAP[budgetStatus] ?? BUDGET_BADGE_MAP.unset;
   const coinCount =
     safeProgress <= 0 ? 0 : Math.min(16, Math.max(1, Math.round((safeProgress / 100) * 16)));
 
-  const ariaLabel = `Interactive 3D savings vault for ${goalTitle}: ${safeProgress}% complete, current balance ${formattedBalance} of ${formattedTarget} target, ${safeStreak} day no-spend streak, budget status ${budgetMeta.label}.`;
+  const ariaLabel = `Interactive 3D savings vault for ${displayTitle}: ${safeProgress}% complete, current balance ${formattedBalance}, target ${formattedTarget}, ${safeStreak} day no-spend streak, budget status ${budgetMeta.label}.`;
 
   return (
     <section
@@ -231,7 +242,7 @@ export function MoneyWiseScene3D({
       ) : (
         <div
           role="img"
-          aria-label={`Savings vault illustration: ${safeProgress}% filled toward ${goalTitle}`}
+          aria-label={`Savings vault illustration: ${safeProgress}% filled toward ${displayTitle}`}
           className="relative z-10 flex h-full w-full flex-col items-center justify-center px-4 text-center"
         >
           <div
@@ -263,7 +274,7 @@ export function MoneyWiseScene3D({
               Editorial Vault Preview ({coinCount}/16 coins)
             </p>
             <p className="mt-0.5 text-sm font-extrabold text-[#18181B]">
-              {goalTitle} · {safeProgress}%
+              {displayTitle} · {safeProgress}%
             </p>
           </div>
         </div>
@@ -277,10 +288,10 @@ export function MoneyWiseScene3D({
             className={`inline-block h-2.5 w-2.5 shrink-0 rounded-full border border-[#18181B] ${budgetMeta.dotClass}`}
           />
           <span className="max-w-[110px] truncate text-xs font-extrabold text-[#18181B] sm:max-w-[160px] sm:text-sm">
-            {goalTitle}
+            {displayTitle}
           </span>
           <span className="rounded-md border border-[#18181B] bg-[#FFD84D] px-1.5 py-0.5 font-mono text-[11px] font-bold text-[#18181B]">
-            {safeProgress}%
+            {goalTarget !== null ? `${safeProgress}%` : 'Setup'}
           </span>
         </div>
 

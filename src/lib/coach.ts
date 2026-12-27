@@ -10,7 +10,8 @@ import { diffCalendarDays, getTodayIsoDate } from './date';
 
 /**
  * Pure client-side statistical & rule-based money coach.
- * Guards against zero-division when previousWeekSpent === 0 or dailyNetPace <= 0.
+ * Guards against empty ledgers, unset goals/budgets, previousWeekSpent === 0,
+ * and dailyNetPace <= 0.
  */
 export function analyzeWithLocalCoach(
   state: MoneyWiseState,
@@ -27,12 +28,17 @@ export function analyzeWithLocalCoach(
     noSpendStreak,
   } = metrics;
 
+  const goal = state.goal;
+  const goalLabel = goal ? goal.title : 'your savings goal';
+
   // 1. Weekly comparison with zero-division guard
   const deltaAmount = round2(thisWeekSpent - previousWeekSpent);
   let deltaPercent: number | null = null;
   let weeklySummary: string;
 
-  if (previousWeekSpent === 0) {
+  if (state.entries.length === 0) {
+    weeklySummary = 'No entries logged yet — add your first income or expense to compare weeks.';
+  } else if (previousWeekSpent === 0) {
     deltaPercent = null;
     weeklySummary = `${formatInr(thisWeekSpent)} spent this week (${formatInr(0)} last week).`;
   } else {
@@ -61,7 +67,7 @@ export function analyzeWithLocalCoach(
   const dailyNetPace =
     entriesUpToToday.length === 0 ? 0 : round2(currentBalance / activeDays);
 
-  // 3. Top leak 20% trim simulation (with guards for isAchieved and dailyNetPace <= 0)
+  // 3. Top leak 20% trim simulation (with guards for unset goal, isAchieved, and dailyNetPace <= 0)
   const topCategory = categoryBreakdown[0] ?? null;
   let topLeakCategory: string | null = null;
   let currentSpent = 0;
@@ -77,24 +83,29 @@ export function analyzeWithLocalCoach(
     currentSpent = topCategory.amount;
     trim20Savings = round2(topCategory.amount * 0.2);
 
-    if (goalProgress.isAchieved) {
+    if (goalProgress?.isAchieved) {
       daysSaved = null;
       topLeakSummary = `Goal achieved! Trimming ${topCategory.category} by 20% would keep an extra ${formatInr(trim20Savings)} in reserve.`;
-    } else if (dailyNetPace > 0 && trim20Savings > 0) {
+    } else if (goalProgress && dailyNetPace > 0 && trim20Savings > 0) {
       const effectiveGain = Math.min(goalProgress.amountRemaining, trim20Savings);
       daysSaved = Math.max(1, Math.round(effectiveGain / dailyNetPace));
-      topLeakSummary = `Trimming ${topCategory.category} by 20% frees ${formatInr(trim20Savings)}, shaving roughly ${daysSaved} day(s) off your ${state.goal.title} timeline.`;
+      topLeakSummary = `Trimming ${topCategory.category} by 20% frees ${formatInr(trim20Savings)}, shaving roughly ${daysSaved} day(s) off your ${goalLabel} timeline.`;
     } else {
       daysSaved = null;
-      topLeakSummary = `Trimming ${topCategory.category} by 20% frees ${formatInr(trim20Savings)} toward your ${state.goal.title} goal once net savings turn positive.`;
+      topLeakSummary = `Trimming ${topCategory.category} by 20% frees ${formatInr(trim20Savings)} toward ${goalLabel} once net savings turn positive.`;
     }
   }
 
   // 4. Pace verdict
-  const dailyNeeded = goalProgress.dailyNeeded;
+  const dailyNeeded = goalProgress?.dailyNeeded ?? null;
   let paceSummary: string;
-  if (goalProgress.isAchieved) {
-    paceSummary = `You've already hit your ${formatInr(state.goal.targetAmount)} target for ${state.goal.title}!`;
+  if (!goal || !goalProgress) {
+    paceSummary =
+      entriesUpToToday.length === 0
+        ? 'Set a savings goal and log your first entry to see live daily pace coaching.'
+        : `You're averaging ${formatInr(dailyNetPace)}/day net — set a savings goal to measure against a target date.`;
+  } else if (goalProgress.isAchieved) {
+    paceSummary = `You've already hit your ${formatInr(goal.targetAmount)} target for ${goal.title}!`;
   } else if (dailyNetPace <= 0) {
     paceSummary =
       dailyNeeded !== null
@@ -113,28 +124,47 @@ export function analyzeWithLocalCoach(
 
   // 5. Coach headline
   let coachHeadline: string;
-  if (goalProgress.isAchieved) {
+  if (state.entries.length === 0 && !goal) {
+    coachHeadline =
+      'Welcome to MoneyWise! Set your first goal and log an entry to activate personal coaching.';
+  } else if (goalProgress?.isAchieved && goal) {
     coachHeadline = `Goal unlocked! Keep guarding your ${formatInr(currentBalance)} balance.`;
   } else if (currentBalance < 0) {
     coachHeadline = `Deficit alert: recover ${formatInr(Math.abs(currentBalance))} before resuming extra spends.`;
-  } else if (monthlyBudget.status === 'over') {
-    coachHeadline = `Budget cap crossed this month — lean on no-spend days to protect ${state.goal.title}.`;
-  } else if (dailyNeeded !== null && dailyNetPace >= dailyNeeded) {
-    coachHeadline = `Steady pace! At ${formatInr(dailyNetPace)}/day, ${state.goal.title} is well within reach.`;
+  } else if (monthlyBudget?.status === 'over') {
+    coachHeadline = `Budget cap crossed this month — lean on no-spend days to protect ${goalLabel}.`;
+  } else if (
+    goal &&
+    goalProgress &&
+    dailyNeeded !== null &&
+    dailyNetPace >= dailyNeeded
+  ) {
+    coachHeadline = `Steady pace! At ${formatInr(dailyNetPace)}/day, ${goal.title} is well within reach.`;
+  } else if (goal && goalProgress) {
+    coachHeadline = `${formatInr(goalProgress.amountRemaining)} left for ${goal.title} — small daily trims add up fast.`;
   } else {
-    coachHeadline = `${formatInr(goalProgress.amountRemaining)} left for ${state.goal.title} — small daily trims add up fast.`;
+    coachHeadline = `Current balance is ${formatInr(currentBalance)} — add a target goal to turn tracking into a plan.`;
   }
 
   // 6. Actionable insight cards
+  const streakBudgetDetail = monthlyBudget
+    ? noSpendStreak.currentStreak >= 3
+      ? `${noSpendStreak.currentStreak}-day no-spend streak active with ${formatInr(monthlyBudget.remaining)} remaining in your monthly budget.`
+      : `Current no-spend streak: ${noSpendStreak.currentStreak} day(s) (best: ${noSpendStreak.bestStreak}). Monthly budget usage is ${monthlyBudget.usagePercent}%.`
+    : state.entries.length === 0
+      ? 'Start logging transactions to track your no-spend streak. Set a monthly budget cap for spend warnings.'
+      : `Current no-spend streak: ${noSpendStreak.currentStreak} day(s) (best: ${noSpendStreak.bestStreak}). Add a monthly budget cap for spend alerts.`;
+
   const insights: CoachInsight[] = [
     {
       id: 'pace',
       title: 'Goal Pace Check',
       detail: paceSummary,
       tone:
-        goalProgress.isAchieved || (dailyNeeded !== null && dailyNetPace >= dailyNeeded)
+        goalProgress?.isAchieved ||
+        (dailyNeeded !== null && dailyNetPace >= dailyNeeded)
           ? 'positive'
-          : dailyNetPace <= 0
+          : dailyNetPace < 0
             ? 'caution'
             : 'neutral',
     },
@@ -147,12 +177,9 @@ export function analyzeWithLocalCoach(
     {
       id: 'streak-budget',
       title: 'Streak & Budget Guard',
-      detail:
-        noSpendStreak.currentStreak >= 3
-          ? `${noSpendStreak.currentStreak}-day no-spend streak active with ${formatInr(monthlyBudget.remaining)} remaining in your monthly budget.`
-          : `Current no-spend streak: ${noSpendStreak.currentStreak} day(s) (best: ${noSpendStreak.bestStreak}). Monthly budget usage is ${monthlyBudget.usagePercent}%.`,
+      detail: streakBudgetDetail,
       tone:
-        monthlyBudget.status === 'over'
+        monthlyBudget?.status === 'over'
           ? 'caution'
           : noSpendStreak.currentStreak >= 3
             ? 'positive'
@@ -165,11 +192,15 @@ export function analyzeWithLocalCoach(
     {
       id: 'hit-goal-faster',
       question: 'How do I hit my goal faster?',
-      answer: goalProgress.isAchieved
-        ? `You've already reached ${state.goal.title}! Set a higher stretch target or keep building your ${noSpendStreak.currentStreak}-day streak.`
-        : topCategory
-          ? `${topLeakSummary} Stacking 2 more no-spend days this week also protects your ${formatInr(monthlyBudget.limit)} budget.`
-          : `Log pocket money or side-gig income and protect no-spend days to close the ${formatInr(goalProgress.amountRemaining)} gap.`,
+      answer: !goal || !goalProgress
+        ? 'Set a target amount and date in the Savings Goal card first so I can calculate your daily saving target.'
+        : goalProgress.isAchieved
+          ? `You've already reached ${goal.title}! Set a higher stretch target or keep building your ${noSpendStreak.currentStreak}-day streak.`
+          : topCategory
+            ? monthlyBudget
+              ? `${topLeakSummary} Stacking 2 more no-spend days this week also protects your ${formatInr(monthlyBudget.limit)} budget.`
+              : `${topLeakSummary} Stacking 2 more no-spend days this week will push you closer to ${goal.title}.`
+            : `Log pocket money or side-gig income and protect no-spend days to close the ${formatInr(goalProgress.amountRemaining)} gap.`,
     },
     {
       id: 'where-money-going',

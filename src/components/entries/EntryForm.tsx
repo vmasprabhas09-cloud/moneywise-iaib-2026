@@ -8,6 +8,7 @@ import {
   ValidatedEntryInput,
 } from '../../types/moneywise';
 import { getTodayIsoDate } from '../../lib/date';
+import { playSfx } from '../../lib/sound';
 import { validateEntryInput } from '../../lib/validation';
 
 interface EntryFormProps {
@@ -68,6 +69,7 @@ export function EntryForm({
   }, [type, category]);
 
   const handleTypeChange = (nextType: EntryType) => {
+    playSfx('toggle');
     setType(nextType);
     if (!isCategoryValidForType(category, nextType)) {
       setCategory(getDefaultCategoryForType(nextType));
@@ -86,6 +88,7 @@ export function EntryForm({
     });
 
     if (!result.ok) {
+      playSfx('error');
       setError(result.error);
       return;
     }
@@ -184,7 +187,7 @@ export function EntryForm({
         </div>
 
         {/* Date & Amount */}
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:items-end">
           <div className="min-w-0">
             <div className="mb-1 flex items-center justify-between gap-2">
               <label
@@ -196,6 +199,7 @@ export function EntryForm({
               <button
                 type="button"
                 onClick={() => {
+                  playSfx('click');
                   setDate(getTodayIsoDate());
                   setError(null);
                 }}
@@ -303,7 +307,10 @@ export function EntryForm({
             <button
               type="button"
               data-testid="entry-cancel-edit-btn"
-              onClick={onCancelEdit}
+              onClick={() => {
+                playSfx('click');
+                onCancelEdit();
+              }}
               className="zine-btn inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#F3EFE4] px-3.5 py-2.5 text-sm font-extrabold text-[#18181B] hover:bg-[#FFD84D]"
             >
               <X className="h-4 w-4 shrink-0" aria-hidden="true" />

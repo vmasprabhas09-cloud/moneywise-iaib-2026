@@ -7,8 +7,8 @@ import { formatInr, round2 } from './currency';
 import { getTodayIsoDate } from './date';
 
 /**
- * Generates >= 2 dynamic smart alerts recalculated from the student's ledger,
- * goal dates, weekly/category spending, and monthly budget.
+ * Generates >= 2 dynamic smart alerts recalculated from the user's ledger,
+ * optional savings goal dates, weekly/category spending, and optional monthly budget.
  */
 export function generateSmartAlerts(
   state: MoneyWiseState,
@@ -27,7 +27,15 @@ export function generateSmartAlerts(
   } = metrics;
 
   // 1. Date-based Goal Pace Alert (always included)
-  if (goalProgress.isAchieved) {
+  if (!goal || !goalProgress) {
+    alerts.push({
+      id: 'goal-pace',
+      title: 'Set a Savings Goal',
+      severity: 'info',
+      message:
+        'Add a target amount and date in Savings Goal to unlock live daily savings pace alerts.',
+    });
+  } else if (goalProgress.isAchieved) {
     alerts.push({
       id: 'goal-pace',
       title: 'Goal Reached',
@@ -74,7 +82,7 @@ export function generateSmartAlerts(
       id: 'category-week',
       title: 'Weekly Spending Pulse',
       severity: 'info',
-      message: `No expenses logged yet (${formatInr(0)} spent this week). Add your daily spends to unlock category insights.`,
+      message: `No expenses logged yet (${formatInr(0)} spent this week). Log your first real entry to track category share.`,
     });
   }
 
@@ -84,7 +92,15 @@ export function generateSmartAlerts(
       id: 'budget-balance',
       title: 'Balance Deficit',
       severity: 'danger',
-      message: `Balance is in deficit by ${formatInr(Math.abs(currentBalance))}. Pause non-essential spends or log pocket money.`,
+      message: `Balance is in deficit by ${formatInr(Math.abs(currentBalance))}. Pause non-essential spends or log income received.`,
+    });
+  } else if (!monthlyBudget) {
+    alerts.push({
+      id: 'budget-balance',
+      title: 'Set a Monthly Budget',
+      severity: 'info',
+      message:
+        'Add a monthly spending limit to track remaining headroom and get budget warnings.',
     });
   } else if (monthlyBudget.usagePercent > 100) {
     alerts.push({

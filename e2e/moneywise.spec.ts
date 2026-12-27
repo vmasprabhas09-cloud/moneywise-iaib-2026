@@ -2,7 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { expect, Page, test } from '@playwright/test';
 
-const STORAGE_KEY = 'moneywise:v1:state';
+const STORAGE_KEY = 'moneywise:v2:state';
+const SOUND_PREF_KEY = 'moneywise:v1:sound';
 
 interface ErrorMonitor {
   consoleErrors: string[];
@@ -85,8 +86,8 @@ async function readStoredStateRaw(page: Page): Promise<string | null> {
   return page.evaluate((key) => window.localStorage.getItem(key), STORAGE_KEY);
 }
 
-test.describe('MoneyWise E2E Verification Suite', () => {
-  test('1. Fresh incognito load, sample data, 3D WebGL scene, Desktop 1280x800 & Mobile 390x844 responsiveness', async ({
+test.describe('MoneyWise Launch-Ready E2E Suite', () => {
+  test('1. Fresh incognito load starts clean (no demo data), sound toggle persists, WebGL active at desktop & mobile', async ({
     page,
   }) => {
     const monitor = attachErrorMonitor(page);
@@ -94,11 +95,33 @@ test.describe('MoneyWise E2E Verification Suite', () => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto('./');
 
-    // Immediate load with no login/auth gate and Kabir's sample KPIs
-    await expect(page.getByTestId('kpi-received')).toContainText('₹1,800');
-    await expect(page.getByTestId('kpi-spent')).toContainText('₹720');
-    await expect(page.getByTestId('kpi-balance')).toContainText('₹1,080');
-    await expect(page.getByTestId('entry-row')).toHaveCount(7);
+    // Clean real-user launch state — zero demo data
+    await expect(page.getByTestId('welcome-onboarding')).toBeVisible();
+    await expect(page.getByTestId('kpi-received')).toContainText('₹0');
+    await expect(page.getByTestId('kpi-spent')).toContainText('₹0');
+    await expect(page.getByTestId('kpi-balance')).toContainText('₹0');
+    await expect(page.getByTestId('entry-row')).toHaveCount(0);
+    await expect(page.locator('body')).not.toContainText('Sample Data Mode');
+    await expect(page.locator('body')).not.toContainText('Kabir');
+
+    // Sound toggle works and persists across reload
+    const soundBtn = page.getByTestId('sound-toggle-btn');
+    await expect(soundBtn).toBeVisible();
+    await soundBtn.click();
+    await expect(soundBtn).toHaveAttribute('aria-pressed', 'false');
+    expect(
+      await page.evaluate((k) => window.localStorage.getItem(k), SOUND_PREF_KEY)
+    ).toBe('off');
+    await page.reload();
+    await expect(page.getByTestId('sound-toggle-btn')).toHaveAttribute(
+      'aria-pressed',
+      'false'
+    );
+    await page.getByTestId('sound-toggle-btn').click();
+    await expect(page.getByTestId('sound-toggle-btn')).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
 
     // 3D WebGL scene active and visible
     const sceneContainer = page.getByTestId('scene-3d-container');
@@ -112,11 +135,9 @@ test.describe('MoneyWise E2E Verification Suite', () => {
     expect(box!.width).toBeGreaterThan(0);
     expect(box!.height).toBeGreaterThan(0);
 
-    // Interactive scene buttons work without errors
     await page.getByTestId('scene-spin-btn').click();
     await page.getByTestId('scene-reset-view-btn').click();
 
-    // Desktop zero horizontal overflow
     await assertNoHorizontalOverflow(page);
 
     // Mobile 390x844 responsiveness & active WebGL canvas
@@ -131,7 +152,7 @@ test.describe('MoneyWise E2E Verification Suite', () => {
     monitor.assertClean();
   });
 
-  test('2. Validation rejections without state corruption + Add entry + Reload persistence newest-first', async ({
+  test('2. Validation rejections without corruption + Add real entries + Reload persistence newest-first', async ({
     page,
   }) => {
     const monitor = attachErrorMonitor(page);
@@ -139,13 +160,7 @@ test.describe('MoneyWise E2E Verification Suite', () => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto('./');
 
-    // Ensure sample state is persisted or capture baseline before invalid attempts
-    const baselineReceived = await page.getByTestId('kpi-received').innerText();
-    const baselineSpent = await page.getByTestId('kpi-spent').innerText();
-    const baselineBalance = await page.getByTestId('kpi-balance').innerText();
     const baselineStorage = await readStoredStateRaw(page);
-    const baselineRowCount = await page.getByTestId('entry-row').count();
-
     const dateInput = page.getByTestId('entry-date-input');
     const amountInput = page.getByTestId('entry-amount-input');
     const noteInput = page.getByTestId('entry-note-input');
@@ -169,16 +184,13 @@ test.describe('MoneyWise E2E Verification Suite', () => {
 
       await expect(entryError, `Expected alert for ${invalid.label}`).toBeVisible();
       await expect(entryError).toHaveAttribute('role', 'alert');
-      await expect(page.getByTestId('entry-row')).toHaveCount(baselineRowCount);
-      await expect(page.getByTestId('kpi-received')).toHaveText(baselineReceived);
-      await expect(page.getByTestId('kpi-spent')).toHaveText(baselineSpent);
-      await expect(page.getByTestId('kpi-balance')).toHaveText(baselineBalance);
+      await expect(page.getByTestId('entry-row')).toHaveCount(0);
       expect(await readStoredStateRaw(page)).toBe(baselineStorage);
     }
 
     const todayStr = await getBrowserTodayIso(page);
 
-    // Add valid 'out' entry
+    // Add valid Money Out entry
     await page.getByTestId('entry-type-out').click();
     await dateInput.fill(todayStr);
     await page.getByTestId('entry-category-select').selectOption('Food & Snacks');
@@ -187,159 +199,39 @@ test.describe('MoneyWise E2E Verification Suite', () => {
     await submitBtn.click();
 
     await expect(entryError).toBeHidden();
-    await expect(page.getByTestId('kpi-spent')).toContainText('₹840');
-    await expect(page.getByTestId('kpi-balance')).toContainText('₹960');
+    await expect(page.getByTestId('welcome-onboarding')).toBeHidden();
+    await expect(page.getByTestId('kpi-spent')).toContainText('₹120');
+    await expect(page.getByTestId('kpi-balance')).toContainText('-₹120');
 
-    // Add newer/same-date 'in' entry (later createdAt -> sorts above same-date 'out' entry)
+    // Add newer same-date Money In entry
     await page.getByTestId('entry-type-in').click();
     await dateInput.fill(todayStr);
     await page.getByTestId('entry-category-select').selectOption('Side Gig');
-    await amountInput.fill('300');
+    await amountInput.fill('1200');
     await noteInput.fill('Math tutoring');
     await submitBtn.click();
 
-    await expect(page.getByTestId('kpi-received')).toContainText('₹2,100');
-    await expect(page.getByTestId('kpi-spent')).toContainText('₹840');
-    await expect(page.getByTestId('kpi-balance')).toContainText('₹1,260');
-    await expect(page.getByTestId('entry-row')).toHaveCount(9);
-
-    // Reload in the same browser context and verify persistence & newest-first ordering
-    await page.reload();
-
-    await expect(page.getByTestId('kpi-received')).toContainText('₹2,100');
-    await expect(page.getByTestId('kpi-spent')).toContainText('₹840');
-    await expect(page.getByTestId('kpi-balance')).toContainText('₹1,260');
-
-    const rows = page.getByTestId('entry-row');
-    await expect(rows).toHaveCount(9);
-    await expect(rows.nth(0)).toContainText('Math tutoring');
-    await expect(rows.nth(0)).toContainText('₹300');
-    await expect(rows.nth(1)).toContainText('Samosa party');
-    await expect(rows.nth(1)).toContainText('₹120');
-
-    monitor.assertClean();
-  });
-
-  test('3. Edit, Delete, Empty-state persistence, and Filtering', async ({
-    page,
-  }) => {
-    const monitor = attachErrorMonitor(page);
-
-    await page.setViewportSize({ width: 1280, height: 800 });
-    await page.goto('./');
-
-    const kpiReceived = page.getByTestId('kpi-received');
-    const kpiSpent = page.getByTestId('kpi-spent');
-    const kpiBalance = page.getByTestId('kpi-balance');
-    const goalProgressBar = page.getByTestId('goal-progress-bar');
-    const goalProgressText = page.getByTestId('goal-progress-text');
-    const categoryChart = page.getByTestId('category-chart');
-    const smartAlertsList = page.getByTestId('smart-alerts-list');
-
-    const initialGoalBarSnapshot = await goalProgressBar.evaluate((el) => el.outerHTML);
-    const initialChartText = await categoryChart.innerText();
-    const initialAlertsText = await smartAlertsList.innerText();
-
-    // Edit existing 'Entertainment' row ("Weekend movie matinee", ₹180 -> ₹380)
-    const movieRow = page
-      .getByTestId('entry-row')
-      .filter({ hasText: 'Weekend movie matinee' });
-    await expect(movieRow).toHaveCount(1);
-    await movieRow.getByTestId('entry-edit-btn').click();
-
-    await expect(page.getByTestId('entry-cancel-edit-btn')).toBeVisible();
-    await page.getByTestId('entry-amount-input').fill('380');
-    await page.getByTestId('entry-note-input').fill('IMAX movie & popcorn');
-    await page.getByTestId('entry-submit-btn').click();
-
-    // Verify immediate recalculation across KPIs, goal, chart, and alerts
-    await expect(kpiReceived).toContainText('₹1,800');
-    await expect(kpiSpent).toContainText('₹920');
-    await expect(kpiBalance).toContainText('₹880');
-    await expect(goalProgressText).toContainText('44%');
-    await expect(
-      page.getByTestId('entry-row').filter({ hasText: 'IMAX movie & popcorn' })
-    ).toContainText('₹380');
-
-    const editedGoalBarSnapshot = await goalProgressBar.evaluate((el) => el.outerHTML);
-    const editedChartText = await categoryChart.innerText();
-    const editedAlertsText = await smartAlertsList.innerText();
-    expect(editedGoalBarSnapshot).not.toBe(initialGoalBarSnapshot);
-    expect(editedChartText).not.toBe(initialChartText);
-    expect(editedAlertsText).not.toBe(initialAlertsText);
-
-    // Delete the edited entry and verify immediate update back to ₹720 spent / ₹1,080 balance
-    const editedRow = page
-      .getByTestId('entry-row')
-      .filter({ hasText: 'IMAX movie & popcorn' });
-    await editedRow.getByTestId('entry-delete-btn').click();
-
-    await expect(page.getByTestId('entry-row')).toHaveCount(6);
-    await expect(kpiReceived).toContainText('₹1,800');
-    await expect(kpiSpent).toContainText('₹540');
-    await expect(kpiBalance).toContainText('₹1,260');
-    await expect(goalProgressText).toContainText('63%');
-    expect(await smartAlertsList.innerText()).not.toBe(editedAlertsText);
-
-    // Filtering checks (category, date-range, search) leave KPIs unaffected
-    await page.getByTestId('filter-category').selectOption('Food & Snacks');
-    await expect(page.getByTestId('entry-row')).toHaveCount(1);
-    await expect(page.getByTestId('entry-row').first()).toContainText('Canteen lunch');
-    await expect(kpiReceived).toContainText('₹1,800');
-    await expect(kpiSpent).toContainText('₹540');
-    await expect(kpiBalance).toContainText('₹1,260');
-
-    await page.getByTestId('filter-clear-btn').click();
-    await expect(page.getByTestId('entry-row')).toHaveCount(6);
-
-    const todayStr = await getBrowserTodayIso(page);
-    const sixDaysAgo = await addBrowserCalendarDays(page, todayStr, -6);
-    const fiveDaysAgo = await addBrowserCalendarDays(page, todayStr, -5);
-
-    await page.getByTestId('filter-date-from').fill(sixDaysAgo);
-    await page.getByTestId('filter-date-to').fill(fiveDaysAgo);
+    await expect(page.getByTestId('kpi-received')).toContainText('₹1,200');
+    await expect(page.getByTestId('kpi-spent')).toContainText('₹120');
+    await expect(page.getByTestId('kpi-balance')).toContainText('₹1,080');
     await expect(page.getByTestId('entry-row')).toHaveCount(2);
 
-    await page.getByTestId('filter-search').fill('Metro');
-    await expect(page.getByTestId('entry-row')).toHaveCount(1);
-    await expect(page.getByTestId('entry-row').first()).toContainText('Metro & bus pass');
-
-    // KPIs still reflect full ledger, not filtered subset
-    await expect(kpiReceived).toContainText('₹1,800');
-    await expect(kpiSpent).toContainText('₹540');
-    await expect(kpiBalance).toContainText('₹1,260');
-
-    await page.getByTestId('filter-clear-btn').click();
-    await expect(page.getByTestId('entry-row')).toHaveCount(6);
-
-    // Delete all entries and verify empty state persists across reload
-    const rows = page.getByTestId('entry-row');
-    while ((await rows.count()) > 0) {
-      await rows.first().getByTestId('entry-delete-btn').click();
-    }
-
-    await expect(rows).toHaveCount(0);
-    await expect(kpiReceived).toContainText('₹0');
-    await expect(kpiSpent).toContainText('₹0');
-    await expect(kpiBalance).toContainText('₹0');
-
+    // Reload and verify newest-first persistence
     await page.reload();
-    await expect(page.getByTestId('entry-row')).toHaveCount(0);
-    const storedAfterReload = await readStoredStateRaw(page);
-    expect(storedAfterReload).not.toBeNull();
-    expect(JSON.parse(storedAfterReload!).entries).toEqual([]);
 
-    // Reset demo data restores Kabir's 7 sample entries
-    await page.getByTestId('reset-demo-btn').click();
-    await expect(page.getByTestId('entry-row')).toHaveCount(7);
-    await expect(kpiReceived).toContainText('₹1,800');
-    await expect(kpiSpent).toContainText('₹720');
-    await expect(kpiBalance).toContainText('₹1,080');
+    await expect(page.getByTestId('kpi-received')).toContainText('₹1,200');
+    await expect(page.getByTestId('kpi-spent')).toContainText('₹120');
+    await expect(page.getByTestId('kpi-balance')).toContainText('₹1,080');
+
+    const rows = page.getByTestId('entry-row');
+    await expect(rows).toHaveCount(2);
+    await expect(rows.nth(0)).toContainText('Math tutoring');
+    await expect(rows.nth(1)).toContainText('Samosa party');
 
     monitor.assertClean();
   });
 
-  test('4. Savings Goal, Smart Alerts date math & all 4 Bonus features', async ({
+  test('3. Goal setup, Smart Alerts date math, Edit/Delete, Filtering & all 4 Bonus features', async ({
     page,
   }) => {
     const monitor = attachErrorMonitor(page);
@@ -348,88 +240,203 @@ test.describe('MoneyWise E2E Verification Suite', () => {
     await page.goto('./');
 
     const todayStr = await getBrowserTodayIso(page);
+    const fiveDaysAgo = await addBrowserCalendarDays(page, todayStr, -5);
+    const sixDaysAgo = await addBrowserCalendarDays(page, todayStr, -6);
     const targetDate10Days = await addBrowserCalendarDays(page, todayStr, 10);
 
-    // Invalid goal input shows goal-error (role="alert") without updating goal
+    // Seed real entries through the form
+    const addEntry = async (
+      type: 'in' | 'out',
+      date: string,
+      category: string,
+      amount: string,
+      note: string
+    ) => {
+      await page.getByTestId(`entry-type-${type}`).click();
+      await page.getByTestId('entry-date-input').fill(date);
+      await page.getByTestId('entry-category-select').selectOption(category);
+      await page.getByTestId('entry-amount-input').fill(amount);
+      await page.getByTestId('entry-note-input').fill(note);
+      await page.getByTestId('entry-submit-btn').click();
+    };
+
+    await addEntry('in', sixDaysAgo, 'Pocket Money', '1800', 'Monthly allowance');
+    await addEntry('out', fiveDaysAgo, 'Travel', '200', 'Metro card top-up');
+    await addEntry('out', fiveDaysAgo, 'Food & Snacks', '520', 'Canteen meals');
+
+    await expect(page.getByTestId('kpi-received')).toContainText('₹1,800');
+    await expect(page.getByTestId('kpi-spent')).toContainText('₹720');
+    await expect(page.getByTestId('kpi-balance')).toContainText('₹1,080');
+
+    // Invalid goal rejected
     await page.getByTestId('goal-title-input').fill('   ');
     await page.getByTestId('goal-amount-input').fill('0');
     await page.getByTestId('goal-date-input').fill('2026-02-30');
     await page.getByTestId('goal-submit-btn').click();
+    await expect(page.getByTestId('goal-error')).toBeVisible();
 
-    const goalError = page.getByTestId('goal-error');
-    await expect(goalError).toBeVisible();
-    await expect(goalError).toHaveAttribute('role', 'alert');
-
-    // Valid goal update: ₹3,000 target in 10 days with ₹1,080 balance -> ₹1,920 needed -> ₹192/day
+    // Valid goal: ₹3,000 target in 10 days with ₹1,080 balance -> ₹1,920 needed -> ₹192/day
     await page.getByTestId('goal-title-input').fill('Study Tablet');
     await page.getByTestId('goal-amount-input').fill('3000');
     await page.getByTestId('goal-date-input').fill(targetDate10Days);
     await page.getByTestId('goal-submit-btn').click();
-
-    await expect(goalError).toBeHidden();
+    await expect(page.getByTestId('goal-error')).toBeHidden();
     await expect(page.getByTestId('goal-progress-text')).toContainText('36%');
 
     const alertsList = page.getByTestId('smart-alerts-list');
     await expect(page.getByTestId('smart-alert-item')).toHaveCount(3);
     await expect(alertsList).toContainText('₹192/day');
     await expect(alertsList).toContainText('10 day(s)');
-    await expect(alertsList).toContainText('30.56% of your spending');
 
-    // Bonus 1: Monthly Budget card validation + update
-    const budgetCard = page.getByTestId('monthly-budget-card');
-    await expect(budgetCard).toBeVisible();
-
-    await page.getByTestId('budget-limit-input').fill('-100');
-    await page.getByTestId('budget-submit-btn').click();
-    const budgetError = page.getByTestId('budget-error');
-    await expect(budgetError).toBeVisible();
-    await expect(budgetError).toHaveAttribute('role', 'alert');
-
-    await page.getByTestId('budget-limit-input').fill('600');
-    await page.getByTestId('budget-submit-btn').click();
-    await expect(budgetError).toBeHidden();
-    await expect(budgetCard).toContainText('₹600');
-    await expect(alertsList).toContainText('Monthly budget exceeded');
-
-    // Bonus 2: No-Spend Streak card starts at 3 days, drops to 0 when adding a spend today
-    const streakCard = page.getByTestId('streak-card');
-    await expect(streakCard).toContainText('3');
-
-    await page.getByTestId('entry-type-out').click();
-    await page.getByTestId('entry-date-input').fill(todayStr);
-    await page.getByTestId('entry-category-select').selectOption('Food & Snacks');
-    await page.getByTestId('entry-amount-input').fill('50');
-    await page.getByTestId('entry-note-input').fill('Chai break');
+    // Edit an entry & verify immediate recalculation
+    const snackRow = page
+      .getByTestId('entry-row')
+      .filter({ hasText: 'Canteen meals' });
+    await snackRow.getByTestId('entry-edit-btn').click();
+    await page.getByTestId('entry-amount-input').fill('600');
     await page.getByTestId('entry-submit-btn').click();
 
-    await expect(streakCard).toContainText('0');
+    await expect(page.getByTestId('kpi-spent')).toContainText('₹800');
+    await expect(page.getByTestId('kpi-balance')).toContainText('₹1,000');
 
-    // Bonus 3: Badges grid renders milestones
+    // Filter checks leave KPIs intact
+    await page.getByTestId('filter-category').selectOption('Travel');
+    await expect(page.getByTestId('entry-row')).toHaveCount(1);
+    await expect(page.getByTestId('kpi-spent')).toContainText('₹800');
+    await page.getByTestId('filter-clear-btn').click();
+
+    await page.getByTestId('filter-search').fill('Metro');
+    await expect(page.getByTestId('entry-row')).toHaveCount(1);
+    await page.getByTestId('filter-clear-btn').click();
+
+    // Delete Travel entry -> spent ₹600, balance ₹1,200
+    await page
+      .getByTestId('entry-row')
+      .filter({ hasText: 'Metro card top-up' })
+      .getByTestId('entry-delete-btn')
+      .click();
+    await expect(page.getByTestId('kpi-spent')).toContainText('₹600');
+    await expect(page.getByTestId('kpi-balance')).toContainText('₹1,200');
+
+    // Monthly Budget validation + update
+    await page.getByTestId('budget-limit-input').fill('-100');
+    await page.getByTestId('budget-submit-btn').click();
+    await expect(page.getByTestId('budget-error')).toBeVisible();
+
+    await page.getByTestId('budget-limit-input').fill('500');
+    await page.getByTestId('budget-submit-btn').click();
+    await expect(page.getByTestId('monthly-budget-card')).toContainText('Over Budget');
+    await expect(alertsList).toContainText('Monthly budget exceeded');
+
+    // No-Spend Streak card reflects real spend history
+    await expect(page.getByTestId('streak-card')).toContainText('5');
+
+    // Badges grid
     const badgesGrid = page.getByTestId('badges-grid');
-    await expect(badgesGrid).toBeVisible();
     await expect(badgesGrid).toContainText('First Entry');
-    await expect(badgesGrid).toContainText('Quarter Way');
     await expect(badgesGrid).toContainText('Streak Keeper');
 
-    // Bonus 4: Local Money Coach quick-question chips display computed answers
+    // Local Money Coach interactive Q&A
     const coachCard = page.getByTestId('local-coach-card');
-    await expect(coachCard).toBeVisible();
-
     await coachCard
       .getByRole('button', { name: /Where is my money going\?/i })
       .click();
     await expect(coachCard).toContainText('Food & Snacks');
-    await expect(coachCard).toContainText('₹770');
+    await expect(coachCard).toContainText('₹600');
 
-    await coachCard
-      .getByRole('button', { name: /How is this week vs last week\?/i })
-      .click();
-    await expect(coachCard).toContainText('spent this week');
+    // Clear goal & budget cleanly
+    await page.getByTestId('goal-clear-btn').click();
+    await expect(page.getByTestId('goal-progress-text')).toContainText(
+      'No goal active yet'
+    );
+    await page.getByTestId('budget-clear-btn').click();
+    await expect(page.getByTestId('monthly-budget-card')).toContainText('Not Set');
 
-    await coachCard
-      .getByRole('button', { name: /How do I hit my goal faster\?/i })
-      .click();
-    await expect(coachCard).toContainText('Trimming Food & Snacks by 20%');
+    monitor.assertClean();
+  });
+
+  test('4. Data & Backup menu: profile name, JSON/CSV export, invalid/valid JSON import, 2-step Clear All Data', async ({
+    page,
+  }) => {
+    const monitor = attachErrorMonitor(page);
+
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto('./');
+
+    // Open Data & Backup panel
+    await page.getByTestId('data-menu-btn').click();
+    await expect(page.getByTestId('data-backup-panel')).toBeVisible();
+
+    // Save custom display name
+    await page.getByTestId('student-name-input').fill('Aanya');
+    await page.getByTestId('student-name-save-btn').click();
+    await expect(page.locator('header')).toContainText("Aanya's Pocket Ledger");
+
+    // Reject invalid JSON import cleanly
+    await page.getByTestId('import-json-input').setInputFiles({
+      name: 'bad.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from('{"invalid":true}', 'utf-8'),
+    });
+    await expect(page.getByTestId('data-menu-status')).toContainText(
+      'Backup schema does not match'
+    );
+
+    // Valid JSON backup import restores data immediately
+    const todayStr = await getBrowserTodayIso(page);
+    const validBackup = {
+      version: 2,
+      studentName: 'Aanya',
+      entries: [
+        {
+          id: 'backup-1',
+          date: todayStr,
+          type: 'in',
+          category: 'Pocket Money',
+          amount: 1500,
+          note: 'Imported allowance',
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+        },
+      ],
+      goal: {
+        title: 'Sketchpad',
+        targetAmount: 2500,
+        targetDate: await addBrowserCalendarDays(page, todayStr, 20),
+      },
+      monthlyBudget: { limit: 1200 },
+    };
+
+    await page.getByTestId('import-json-input').setInputFiles({
+      name: 'backup.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(validBackup), 'utf-8'),
+    });
+    await expect(page.getByTestId('data-menu-status')).toContainText(
+      'Imported backup with 1 entry'
+    );
+    await expect(page.getByTestId('kpi-received')).toContainText('₹1,500');
+    await expect(page.getByTestId('goal-progress-text')).toContainText('60%');
+
+    // Trigger JSON and CSV downloads cleanly
+    const [jsonDownload] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByTestId('export-json-btn').click(),
+    ]);
+    expect(jsonDownload.suggestedFilename()).toMatch(/^moneywise-backup-.*\.json$/);
+
+    const [csvDownload] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByTestId('export-csv-btn').click(),
+    ]);
+    expect(csvDownload.suggestedFilename()).toMatch(/^moneywise-ledger-.*\.csv$/);
+
+    // 2-step Clear All Data resets cleanly to empty real-user state
+    await page.getByTestId('clear-data-btn').click();
+    await page.getByTestId('confirm-clear-data-btn').click();
+    await expect(page.getByTestId('entry-row')).toHaveCount(0);
+    await expect(page.getByTestId('kpi-received')).toContainText('₹0');
+    await expect(page.getByTestId('welcome-onboarding')).toBeVisible();
 
     monitor.assertClean();
   });
@@ -448,13 +455,92 @@ test.describe('MoneyWise E2E Verification Suite', () => {
 
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto('./');
-    await page.getByTestId('reset-demo-btn').click();
-
     await expect(page.getByTestId('scene-3d-container')).toHaveAttribute(
       'data-webgl-status',
       'active'
     );
     await page.waitForTimeout(400);
+
+    // 1. Clean launch state (zero demo data)
+    await page.screenshot({
+      path: path.join(screenshotsDir, 'desktop-launch.png'),
+      fullPage: false,
+    });
+
+    // 2. Populated view via import so README illustrates active charts, 3D coins & ledger
+    const todayStr = await getBrowserTodayIso(page);
+    const d = (offset: number) => addBrowserCalendarDays(page, todayStr, offset);
+    const previewBackup = {
+      version: 2,
+      studentName: 'Aanya',
+      entries: [
+        {
+          id: 'p-1',
+          date: await d(-1),
+          type: 'in',
+          category: 'Side Gig',
+          amount: 450,
+          note: 'Design club poster',
+          createdAt: Date.now() - 86_400_000,
+          updatedAt: Date.now() - 86_400_000,
+        },
+        {
+          id: 'p-2',
+          date: await d(-3),
+          type: 'out',
+          category: 'Food & Snacks',
+          amount: 220,
+          note: 'Canteen lunch & chai',
+          createdAt: Date.now() - 3 * 86_400_000,
+          updatedAt: Date.now() - 3 * 86_400_000,
+        },
+        {
+          id: 'p-3',
+          date: await d(-5),
+          type: 'out',
+          category: 'Travel',
+          amount: 160,
+          note: 'Metro pass top-up',
+          createdAt: Date.now() - 5 * 86_400_000,
+          updatedAt: Date.now() - 5 * 86_400_000,
+        },
+        {
+          id: 'p-4',
+          date: await d(-7),
+          type: 'out',
+          category: 'Books & Study',
+          amount: 240,
+          note: 'Lab notebook & markers',
+          createdAt: Date.now() - 7 * 86_400_000,
+          updatedAt: Date.now() - 7 * 86_400_000,
+        },
+        {
+          id: 'p-5',
+          date: await d(-10),
+          type: 'in',
+          category: 'Pocket Money',
+          amount: 1500,
+          note: 'Monthly allowance',
+          createdAt: Date.now() - 10 * 86_400_000,
+          updatedAt: Date.now() - 10 * 86_400_000,
+        },
+      ],
+      goal: {
+        title: 'Headphones',
+        targetAmount: 2000,
+        targetDate: await d(28),
+      },
+      monthlyBudget: { limit: 1500 },
+    };
+
+    await page.getByTestId('data-menu-btn').click();
+    await page.getByTestId('import-json-input').setInputFiles({
+      name: 'preview.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(previewBackup), 'utf-8'),
+    });
+    await page.getByTestId('data-menu-btn').click();
+    await page.waitForTimeout(450);
 
     await page.screenshot({
       path: path.join(screenshotsDir, 'desktop-dashboard.png'),

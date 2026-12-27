@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Flame, Trophy } from 'lucide-react';
 import type { NoSpendStreakMetrics } from '../../types/moneywise';
+import { playSfx } from '../../lib/sound';
 
 interface NoSpendStreakCardProps {
   streak: NoSpendStreakMetrics;
@@ -62,18 +63,34 @@ export function NoSpendStreakCard({ streak }: NoSpendStreakCardProps) {
         <div className="grid grid-cols-7 gap-1.5">
           {streak.last7Days.map((day, idx) => {
             const isSelected = idx === selectedIndex;
+            const statusLabel =
+              day.status === 'spend'
+                ? 'Spend logged'
+                : day.status === 'no-spend'
+                  ? 'No-spend day'
+                  : 'Not tracked yet';
+            const dotClass =
+              day.status === 'spend'
+                ? 'bg-[#FF6B4A] text-white'
+                : day.status === 'no-spend'
+                  ? 'bg-[#B8F26B] text-[#18181B]'
+                  : 'bg-[#F3EFE4] text-[#52525B]';
+            const dotGlyph =
+              day.status === 'spend' ? '₹' : day.status === 'no-spend' ? '✓' : '–';
+
             return (
               <button
                 key={day.date}
                 type="button"
-                onClick={() => setSelectedIndex(idx)}
+                onClick={() => {
+                  playSfx('click');
+                  setSelectedIndex(idx);
+                }}
                 aria-pressed={isSelected}
-                aria-label={`${day.date} (${day.label}): ${
-                  day.hasSpend ? 'Spend logged' : 'No-spend day'
-                }`}
+                aria-label={`${day.date} (${day.label}): ${statusLabel}`}
                 className={`flex flex-col items-center gap-1 rounded-lg border-2 py-1.5 text-center transition-transform ${
                   isSelected
-                    ? 'border-[#18181B] bg-white shadow-[2px_2px_0px_#18181B] -translate-y-0.5'
+                    ? '-translate-y-0.5 border-[#18181B] bg-white shadow-[2px_2px_0px_#18181B]'
                     : 'border-transparent hover:border-[#18181B]/40'
                 }`}
               >
@@ -82,13 +99,9 @@ export function NoSpendStreakCard({ streak }: NoSpendStreakCardProps) {
                 </span>
                 <span
                   aria-hidden="true"
-                  className={`flex h-6 w-6 items-center justify-center rounded-full border-2 border-[#18181B] text-[10px] font-extrabold ${
-                    day.hasSpend
-                      ? 'bg-[#FF6B4A] text-white'
-                      : 'bg-[#B8F26B] text-[#18181B]'
-                  }`}
+                  className={`flex h-6 w-6 items-center justify-center rounded-full border-2 border-[#18181B] text-[10px] font-extrabold ${dotClass}`}
                 >
-                  {day.hasSpend ? '₹' : '✓'}
+                  {dotGlyph}
                 </span>
               </button>
             );
@@ -99,9 +112,11 @@ export function NoSpendStreakCard({ streak }: NoSpendStreakCardProps) {
           <p className="mt-2.5 text-center text-xs font-bold text-[#18181B]">
             <span className="font-mono-num tabular-nums">{selectedDay.date}</span>{' '}
             ({selectedDay.label}) —{' '}
-            {selectedDay.hasSpend
+            {selectedDay.status === 'spend'
               ? 'Expense logged on this day'
-              : 'Clean no-spend day!'}
+              : selectedDay.status === 'no-spend'
+                ? 'Clean no-spend day!'
+                : 'No entries logged yet'}
           </p>
         )}
       </div>

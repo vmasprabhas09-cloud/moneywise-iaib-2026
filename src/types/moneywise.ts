@@ -44,8 +44,16 @@ export interface MonthlyBudget {
 }
 
 export interface MoneyWiseState {
+  version: 2;
+  studentName: string; // Optional user display name ('' when unset)
+  entries: TransactionEntry[];
+  goal: SavingsGoal | null;
+  monthlyBudget: MonthlyBudget | null;
+}
+
+export interface LegacyMoneyWiseStateV1 {
   version: 1;
-  studentName: string; // Fictional display name, default "Kabir"
+  studentName: string;
   entries: TransactionEntry[];
   goal: SavingsGoal;
   monthlyBudget: MonthlyBudget;
@@ -62,10 +70,10 @@ export interface EntryFilter {
 export interface MoneyWiseScene3DProps {
   progressPercent: number;      // 0..100
   currentBalance: number;       // ₹
-  goalTarget: number;           // ₹
-  goalTitle: string;
+  goalTarget: number | null;    // ₹ (null when unset)
+  goalTitle: string;            // '' when unset
   streakDays: number;
-  budgetStatus: 'on-track' | 'caution' | 'over';
+  budgetStatus: BudgetStatus | 'unset';
   lastImpulse: {
     id: string;
     type: EntryType;
@@ -133,6 +141,7 @@ export interface StreakDay {
   date: string;
   label: string;
   hasSpend: boolean;
+  status: 'no-spend' | 'spend' | 'untracked';
 }
 
 export interface NoSpendStreakMetrics {
@@ -163,8 +172,8 @@ export interface DashboardMetrics {
   thisWeekSpent: number;
   previousWeekSpent: number;
   categoryBreakdown: CategorySlice[];
-  goalProgress: GoalProgressMetrics;
-  monthlyBudget: MonthlyBudgetMetrics;
+  goalProgress: GoalProgressMetrics | null;
+  monthlyBudget: MonthlyBudgetMetrics | null;
   noSpendStreak: NoSpendStreakMetrics;
   badges: BadgeItem[];
 }

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Bot, MessageCircleQuestion, Sparkles } from 'lucide-react';
 import type { LocalCoachReport } from '../../types/moneywise';
+import { playSfx } from '../../lib/sound';
 
 interface LocalCoachCardProps {
   report: LocalCoachReport;
@@ -104,7 +105,10 @@ export function LocalCoachCard({ report }: LocalCoachCardProps) {
                 key={qa.id}
                 type="button"
                 aria-pressed={isSelected}
-                onClick={() => setSelectedQaId(qa.id)}
+                onClick={() => {
+                  playSfx('click');
+                  setSelectedQaId(qa.id);
+                }}
                 className={`zine-btn rounded-xl px-3 py-1.5 text-xs font-extrabold ${
                   isSelected
                     ? 'bg-[#FFD84D] text-[#18181B]'

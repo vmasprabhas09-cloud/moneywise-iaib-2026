@@ -1,14 +1,15 @@
 import {
   EntryFilter,
+  LegacyMoneyWiseStateV1,
   MoneyWiseState,
   TransactionEntry,
+  ValidationResult,
 } from '../types/moneywise';
-import { createSampleState } from '../data/sampleData';
 import { round2 } from './currency';
-import { getTodayIsoDate } from './date';
 import { isValidIsoDate } from './validation';
 
-export const STORAGE_KEY = 'moneywise:v1:state';
+export const STORAGE_KEY = 'moneywise:v2:state';
+export const LEGACY_STORAGE_KEY = 'moneywise:v1:state';
 
 export const DEFAULT_ENTRY_FILTER: EntryFilter = {
   type: 'all',
@@ -17,6 +18,19 @@ export const DEFAULT_ENTRY_FILTER: EntryFilter = {
   dateTo: '',
   search: '',
 };
+
+/**
+ * Clean real-user launch state with zero pre-loaded demo entries, goal, or budget.
+ */
+export function createEmptyState(): MoneyWiseState {
+  return {
+    version: 2,
+    studentName: '',
+    entries: [],
+    goal: null,
+    monthlyBudget: null,
+  };
+}
 
 /**
  * Sorts entries newest-first by calendar date, then createdAt, then id.
@@ -76,6 +90,40 @@ export function filterEntries(
   });
 }
 
+function isValidGoalRecord(raw: unknown): boolean {
+  if (!raw || typeof raw !== 'object') return false;
+  const goal = raw as Record<string, unknown>;
+  if (typeof goal.title !== 'string' || goal.title.trim().length === 0) {
+    return false;
+  }
+  if (
+    typeof goal.targetAmount !== 'number' ||
+    !Number.isFinite(goal.targetAmount) ||
+    round2(goal.targetAmount) <= 0 ||
+    goal.targetAmount > 10_000_000
+  ) {
+    return false;
+  }
+  if (typeof goal.targetDate !== 'string' || !isValidIsoDate(goal.targetDate)) {
+    return false;
+  }
+  return true;
+}
+
+function isValidBudgetRecord(raw: unknown): boolean {
+  if (!raw || typeof raw !== 'object') return false;
+  const budget = raw as Record<string, unknown>;
+  if (
+    typeof budget.limit !== 'number' ||
+    !Number.isFinite(budget.limit) ||
+    round2(budget.limit) <= 0 ||
+    budget.limit > 10_000_000
+  ) {
+    return false;
+  }
+  return true;
+}
+
 function isValidEntryRecord(raw: unknown): raw is TransactionEntry {
   if (!raw || typeof raw !== 'object') return false;
   const item = raw as Record<string, unknown>;
@@ -104,7 +152,28 @@ function isValidEntryRecord(raw: unknown): raw is TransactionEntry {
   return true;
 }
 
-function isValidStoredState(raw: unknown): raw is MoneyWiseState {
+function isValidStoredStateV2(raw: unknown): raw is MoneyWiseState {
+  if (!raw || typeof raw !== 'object') return false;
+  const obj = raw as Record<string, unknown>;
+
+  if (obj.version !== 2) return false;
+  if (typeof obj.studentName !== 'string' || obj.studentName.length > 40) {
+    return false;
+  }
+  if (!Array.isArray(obj.entries) || !obj.entries.every(isValidEntryRecord)) {
+    return false;
+  }
+  if (obj.goal !== null && !isValidGoalRecord(obj.goal)) {
+    return false;
+  }
+  if (obj.monthlyBudget !== null && !isValidBudgetRecord(obj.monthlyBudget)) {
+    return false;
+  }
+
+  return true;
+}
+
+function isValidLegacyStateV1(raw: unknown): raw is LegacyMoneyWiseStateV1 {
   if (!raw || typeof raw !== 'object') return false;
   const obj = raw as Record<string, unknown>;
 
@@ -112,38 +181,42 @@ function isValidStoredState(raw: unknown): raw is MoneyWiseState {
   if (typeof obj.studentName !== 'string' || obj.studentName.trim().length === 0) {
     return false;
   }
-  if (!Array.isArray(obj.entries)) return false;
-  if (!obj.entries.every(isValidEntryRecord)) return false;
-
-  if (!obj.goal || typeof obj.goal !== 'object') return false;
-  const goal = obj.goal as Record<string, unknown>;
-  if (typeof goal.title !== 'string' || goal.title.trim().length === 0) {
+  if (!Array.isArray(obj.entries) || !obj.entries.every(isValidEntryRecord)) {
     return false;
   }
-  if (
-    typeof goal.targetAmount !== 'number' ||
-    !Number.isFinite(goal.targetAmount) ||
-    round2(goal.targetAmount) <= 0 ||
-    goal.targetAmount > 10_000_000
-  ) {
-    return false;
-  }
-  if (typeof goal.targetDate !== 'string' || !isValidIsoDate(goal.targetDate)) {
-    return false;
-  }
-
-  if (!obj.monthlyBudget || typeof obj.monthlyBudget !== 'object') return false;
-  const budget = obj.monthlyBudget as Record<string, unknown>;
-  if (
-    typeof budget.limit !== 'number' ||
-    !Number.isFinite(budget.limit) ||
-    round2(budget.limit) <= 0 ||
-    budget.limit > 10_000_000
-  ) {
-    return false;
-  }
+  if (!isValidGoalRecord(obj.goal)) return false;
+  if (!isValidBudgetRecord(obj.monthlyBudget)) return false;
 
   return true;
+}
+
+function isUntouchedLegacyDemoState(v1: LegacyMoneyWiseStateV1): boolean {
+  const isDefaultDemoProfile =
+    v1.studentName.trim() === 'Kabir' &&
+    v1.goal.title.trim() === 'Headphones' &&
+    v1.goal.targetAmount === 2000 &&
+    v1.monthlyBudget.limit === 1500;
+
+  if (!isDefaultDemoProfile) return false;
+
+  // Empty ledger or strictly sample-entry-* records mean no real user entries were added
+  return v1.entries.every((entry) => entry.id.startsWith('sample-entry-'));
+}
+
+function migrateLegacyV1ToV2(v1: LegacyMoneyWiseStateV1): MoneyWiseState {
+  return {
+    version: 2,
+    studentName: v1.studentName.trim() === 'Kabir' ? '' : v1.studentName.trim(),
+    entries: sortEntriesNewestFirst(v1.entries),
+    goal: {
+      title: v1.goal.title.trim(),
+      targetAmount: round2(v1.goal.targetAmount),
+      targetDate: v1.goal.targetDate,
+    },
+    monthlyBudget: {
+      limit: round2(v1.monthlyBudget.limit),
+    },
+  };
 }
 
 function getDefaultStorage(): Storage | undefined {
@@ -158,34 +231,44 @@ function getDefaultStorage(): Storage | undefined {
 }
 
 /**
- * Loads persisted state from localStorage. Preserves valid empty `entries: []`
- * without re-seeding sample data. Falls back to sample data if missing or corrupt.
+ * Loads persisted state from localStorage.
+ * - Valid v2 state is returned directly (preserving empty real-user state).
+ * - Legacy v1 state is migrated ONLY if it contains real user changes (never
+ *   carrying forward untouched fictional demo data).
+ * - Missing or corrupt storage initializes cleanly to an empty real-user state.
  */
 export function loadState(
-  todayStr: string = getTodayIsoDate(),
   storage: Pick<Storage, 'getItem'> | undefined = getDefaultStorage()
 ): MoneyWiseState {
   if (!storage) {
-    return createSampleState(todayStr);
+    return createEmptyState();
   }
 
   try {
-    const rawJson = storage.getItem(STORAGE_KEY);
-    if (!rawJson) {
-      return createSampleState(todayStr);
+    const rawV2 = storage.getItem(STORAGE_KEY);
+    if (rawV2) {
+      const parsed: unknown = JSON.parse(rawV2);
+      if (isValidStoredStateV2(parsed)) {
+        return {
+          ...parsed,
+          studentName: parsed.studentName.trim(),
+          entries: sortEntriesNewestFirst(parsed.entries),
+        };
+      }
+      return createEmptyState();
     }
 
-    const parsed: unknown = JSON.parse(rawJson);
-    if (!isValidStoredState(parsed)) {
-      return createSampleState(todayStr);
+    const rawV1 = storage.getItem(LEGACY_STORAGE_KEY);
+    if (rawV1) {
+      const parsedV1: unknown = JSON.parse(rawV1);
+      if (isValidLegacyStateV1(parsedV1) && !isUntouchedLegacyDemoState(parsedV1)) {
+        return migrateLegacyV1ToV2(parsedV1);
+      }
     }
 
-    return {
-      ...parsed,
-      entries: sortEntriesNewestFirst(parsed.entries),
-    };
+    return createEmptyState();
   } catch {
-    return createSampleState(todayStr);
+    return createEmptyState();
   }
 }
 
@@ -201,6 +284,8 @@ export function saveState(
   try {
     const normalized: MoneyWiseState = {
       ...state,
+      version: 2,
+      studentName: state.studentName.trim(),
       entries: sortEntriesNewestFirst(state.entries),
     };
     storage.setItem(STORAGE_KEY, JSON.stringify(normalized));
@@ -208,6 +293,99 @@ export function saveState(
   } catch {
     return false;
   }
+}
+
+/**
+ * Clears both current and legacy MoneyWise keys from browser storage.
+ */
+export function clearStoredState(
+  storage: Pick<Storage, 'removeItem'> | undefined = getDefaultStorage()
+): boolean {
+  if (!storage) return false;
+  try {
+    storage.removeItem(STORAGE_KEY);
+    storage.removeItem(LEGACY_STORAGE_KEY);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Serializes current state as formatted JSON backup text for download.
+ */
+export function serializeBackupJson(state: MoneyWiseState): string {
+  const normalized: MoneyWiseState = {
+    ...state,
+    version: 2,
+    studentName: state.studentName.trim(),
+    entries: sortEntriesNewestFirst(state.entries),
+  };
+  return JSON.stringify(normalized, null, 2);
+}
+
+/**
+ * Parses and strictly validates an imported JSON backup (v2 or v1).
+ */
+export function parseBackupJson(rawJson: string): ValidationResult<MoneyWiseState> {
+  if (typeof rawJson !== 'string' || rawJson.trim().length === 0) {
+    return { ok: false, error: 'Backup file is empty.' };
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawJson);
+  } catch {
+    return { ok: false, error: 'Invalid JSON file. Choose a valid MoneyWise backup.' };
+  }
+
+  if (isValidStoredStateV2(parsed)) {
+    return {
+      ok: true,
+      value: {
+        ...parsed,
+        studentName: parsed.studentName.trim(),
+        entries: sortEntriesNewestFirst(parsed.entries),
+      },
+    };
+  }
+
+  if (isValidLegacyStateV1(parsed)) {
+    return {
+      ok: true,
+      value: migrateLegacyV1ToV2(parsed),
+    };
+  }
+
+  return {
+    ok: false,
+    error: 'Backup schema does not match MoneyWise. Export a fresh backup and try again.',
+  };
+}
+
+function escapeCsvCell(value: string | number): string {
+  const str = String(value);
+  if (/[",\r\n]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
+/**
+ * Exports ledger entries newest-first to RFC-4180 CSV.
+ */
+export function exportEntriesToCsv(entries: readonly TransactionEntry[]): string {
+  const header = ['Date', 'Type', 'Category', 'Amount (INR)', 'Note'];
+  const sorted = sortEntriesNewestFirst(entries);
+  const rows = sorted.map((entry) => [
+    escapeCsvCell(entry.date),
+    escapeCsvCell(entry.type === 'in' ? 'Money In' : 'Money Out'),
+    escapeCsvCell(entry.category),
+    escapeCsvCell(round2(entry.amount).toFixed(2)),
+    escapeCsvCell(entry.note),
+  ]);
+
+  return [header.join(','), ...rows.map((cols) => cols.join(','))].join('\r\n');
 }
 
 export function createEntryId(): string {
