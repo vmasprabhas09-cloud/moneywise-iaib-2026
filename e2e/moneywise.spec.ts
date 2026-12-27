@@ -293,6 +293,8 @@ test.describe('MoneyWise Launch-Ready E2E Suite', () => {
       .getByTestId('entry-row')
       .filter({ hasText: 'Canteen meals' });
     await snackRow.getByTestId('entry-edit-btn').click();
+    await expect(page.getByTestId('entry-cancel-edit-btn')).toBeVisible();
+    await expect(page.getByTestId('entry-amount-input')).toHaveValue('520');
     await page.getByTestId('entry-amount-input').fill('600');
     await page.getByTestId('entry-submit-btn').click();
 

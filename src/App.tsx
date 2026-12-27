@@ -531,6 +531,7 @@ export function App() {
         >
           <div ref={entryFormContainerRef} className="min-w-0 lg:col-span-5">
             <EntryForm
+              key={editingEntry ? `edit-${editingEntry.id}-${editingEntry.updatedAt}` : 'new-entry'}
               editingEntry={editingEntry}
               onSaveEntry={handleSaveEntry}
               onCancelEdit={() => setEditingEntryId(null)}

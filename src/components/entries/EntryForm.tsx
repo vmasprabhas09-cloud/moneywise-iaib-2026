@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useMemo, useState } from 'react';
+import { FormEvent, useMemo, useState } from 'react';
 import { ArrowDownLeft, ArrowUpRight, Check, PlusCircle, X } from 'lucide-react';
 import {
   EntryType,
@@ -32,30 +32,18 @@ export function EntryForm({
   onSaveEntry,
   onCancelEdit,
 }: EntryFormProps) {
-  const [date, setDate] = useState<string>(() => getTodayIsoDate());
-  const [type, setType] = useState<EntryType>('out');
-  const [category, setCategory] = useState<string>(MONEY_OUT_CATEGORIES[0]);
-  const [amount, setAmount] = useState<string>('');
-  const [note, setNote] = useState<string>('');
+  const [date, setDate] = useState<string>(
+    () => editingEntry?.date ?? getTodayIsoDate()
+  );
+  const [type, setType] = useState<EntryType>(editingEntry?.type ?? 'out');
+  const [category, setCategory] = useState<string>(
+    editingEntry?.category ?? MONEY_OUT_CATEGORIES[0]
+  );
+  const [amount, setAmount] = useState<string>(
+    editingEntry ? String(editingEntry.amount) : ''
+  );
+  const [note, setNote] = useState<string>(editingEntry?.note ?? '');
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (editingEntry) {
-      setDate(editingEntry.date);
-      setType(editingEntry.type);
-      setCategory(editingEntry.category);
-      setAmount(String(editingEntry.amount));
-      setNote(editingEntry.note);
-      setError(null);
-    } else {
-      setDate(getTodayIsoDate());
-      setType('out');
-      setCategory(MONEY_OUT_CATEGORIES[0]);
-      setAmount('');
-      setNote('');
-      setError(null);
-    }
-  }, [editingEntry]);
 
   const categoryOptions = useMemo(() => {
     const base: string[] =
