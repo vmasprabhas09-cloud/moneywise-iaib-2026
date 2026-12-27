@@ -16,8 +16,11 @@ export const SECURITY_API_URL: string = (
 ).replace(/\/+$/, '');
 
 export const HUMAN_PASS_SESSION_KEY = 'moneywise:v1:human_pass';
+export const ENTRY_MODE_SESSION_KEY = 'moneywise:v1:entry_mode';
 export const MAX_BACKUP_FILE_BYTES = 2 * 1024 * 1024; // 2 MB
 export const MAX_IMPORT_ENTRIES = 5000;
+
+export type EntryMode = 'guest' | 'google';
 
 export interface HumanVerificationPass {
   token: string;
@@ -103,6 +106,32 @@ export function saveStoredHumanPass(pass: HumanVerificationPass): void {
 export function clearStoredHumanPass(): void {
   try {
     window.sessionStorage.removeItem(HUMAN_PASS_SESSION_KEY);
+  } catch {
+    // Ignore errors
+  }
+}
+
+export function readEntryMode(): EntryMode | null {
+  try {
+    const raw = window.sessionStorage.getItem(ENTRY_MODE_SESSION_KEY);
+    if (raw === 'guest' || raw === 'google') return raw;
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveEntryMode(mode: EntryMode): void {
+  try {
+    window.sessionStorage.setItem(ENTRY_MODE_SESSION_KEY, mode);
+  } catch {
+    // Ignore errors
+  }
+}
+
+export function clearEntryMode(): void {
+  try {
+    window.sessionStorage.removeItem(ENTRY_MODE_SESSION_KEY);
   } catch {
     // Ignore errors
   }

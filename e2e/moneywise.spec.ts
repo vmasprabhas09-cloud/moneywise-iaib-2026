@@ -86,14 +86,92 @@ async function readStoredStateRaw(page: Page): Promise<string | null> {
   return page.evaluate((key) => window.localStorage.getItem(key), STORAGE_KEY);
 }
 
+/**
+ * Intercepts Turnstile script & Worker verification strictly inside Playwright tests
+ * so E2E tests verify the real gate & app flow with zero backdoors in production code.
+ */
+async function mockTurnstileAndPassGateAsGuest(page: Page): Promise<void> {
+  await page.route('https://challenges.cloudflare.com/turnstile/v0/api.js*', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/javascript',
+      body: `
+        window.turnstile = {
+          render: function(el, opts) {
+            el.innerHTML = '<div data-testid="mock-turnstile-ok">Verified</div>';
+            setTimeout(function() { opts.callback('e2e-turnstile-token'); }, 30);
+            return 'mock-widget-1';
+          },
+          reset: function() {},
+          remove: function() {}
+        };
+      `,
+    });
+  });
+
+  await page.route('https://moneywise-security-api.vmasprabhas09.workers.dev/api/verify-turnstile', async (route) => {
+    const reqUrl = new URL(page.url());
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        verified: true,
+        action: 'auth_gate',
+        hostname: reqUrl.hostname,
+        expiresAt: Date.now() + 15 * 60 * 1000,
+        verificationToken: 'e2e.verified.pass',
+      }),
+    });
+  });
+
+  await page.route('https://moneywise-security-api.vmasprabhas09.workers.dev/api/verify-session', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ valid: true, action: 'auth_gate', expiresAt: Date.now() + 15 * 60 * 1000 }),
+    });
+  });
+}
+
+async function openAppAsVerifiedGuest(page: Page): Promise<void> {
+  await mockTurnstileAndPassGateAsGuest(page);
+  await page.goto('./');
+  await expect(page.getByTestId('auth-entry-gate')).toBeVisible();
+  await expect(page.getByTestId('gate-human-verified')).toBeVisible();
+  await page.getByTestId('enter-guest-btn').click();
+  await expect(page.getByTestId('kpi-received')).toBeVisible();
+}
+
 test.describe('MoneyWise Launch-Ready E2E Suite', () => {
-  test('1. Fresh incognito load starts clean (no demo data), sound toggle persists, WebGL active at desktop & mobile', async ({
+  test('0. Mandatory entry gate blocks app until Turnstile passes and user picks Guest or Google', async ({
     page,
   }) => {
     const monitor = attachErrorMonitor(page);
 
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto('./');
+
+    // Without completing Turnstile, gate is visible, main app is NOT rendered, and both buttons are disabled
+    await expect(page.getByTestId('auth-entry-gate')).toBeVisible();
+    await expect(page.getByTestId('enter-guest-btn')).toBeDisabled();
+    await expect(page.getByTestId('enter-google-btn')).toBeDisabled();
+    await expect(page.getByTestId('kpi-received')).toHaveCount(0);
+    await expect(page.getByTestId('entry-history-list')).toHaveCount(0);
+    await assertNoHorizontalOverflow(page);
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await assertNoHorizontalOverflow(page);
+
+    monitor.assertClean();
+  });
+
+  test('1. Fresh verified guest load starts clean (no demo data), sound toggle persists, WebGL active at desktop & mobile', async ({
+    page,
+  }) => {
+    const monitor = attachErrorMonitor(page);
+
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await openAppAsVerifiedGuest(page);
 
     // Clean real-user launch state — zero demo data
     await expect(page.getByTestId('welcome-onboarding')).toBeVisible();
@@ -140,12 +218,11 @@ test.describe('MoneyWise Launch-Ready E2E Suite', () => {
 
     await assertNoHorizontalOverflow(page);
 
-    // Verify Security & Login drawer opens cleanly on desktop & mobile without blocking guest access
+    // Security & Session drawer shows verified status & Exit/Lock returns cleanly to gate
     await page.getByTestId('security-menu-btn').click();
     await expect(page.getByTestId('security-account-panel')).toBeVisible();
-    await expect(page.getByTestId('google-signin-btn')).toBeVisible();
+    await expect(page.getByTestId('lock-logout-btn')).toBeVisible();
     await assertNoHorizontalOverflow(page);
-    await page.getByTestId('security-menu-btn').click();
 
     // Mobile 390x844 responsiveness & active WebGL canvas
     await page.setViewportSize({ width: 390, height: 844 });
@@ -156,6 +233,10 @@ test.describe('MoneyWise Launch-Ready E2E Suite', () => {
     expect(mobileBox!.width).toBeGreaterThan(0);
     expect(mobileBox!.height).toBeGreaterThan(0);
 
+    // Locking session clears access and returns immediately to mandatory entry gate
+    await page.getByTestId('lock-logout-btn').click();
+    await expect(page.getByTestId('auth-entry-gate')).toBeVisible();
+
     monitor.assertClean();
   });
 
@@ -165,7 +246,7 @@ test.describe('MoneyWise Launch-Ready E2E Suite', () => {
     const monitor = attachErrorMonitor(page);
 
     await page.setViewportSize({ width: 1280, height: 800 });
-    await page.goto('./');
+    await openAppAsVerifiedGuest(page);
 
     const baselineStorage = await readStoredStateRaw(page);
     const dateInput = page.getByTestId('entry-date-input');
@@ -244,7 +325,7 @@ test.describe('MoneyWise Launch-Ready E2E Suite', () => {
     const monitor = attachErrorMonitor(page);
 
     await page.setViewportSize({ width: 1280, height: 800 });
-    await page.goto('./');
+    await openAppAsVerifiedGuest(page);
 
     const todayStr = await getBrowserTodayIso(page);
     const fiveDaysAgo = await addBrowserCalendarDays(page, todayStr, -5);
@@ -370,7 +451,7 @@ test.describe('MoneyWise Launch-Ready E2E Suite', () => {
     const monitor = attachErrorMonitor(page);
 
     await page.setViewportSize({ width: 1280, height: 800 });
-    await page.goto('./');
+    await openAppAsVerifiedGuest(page);
 
     // Open Data & Backup panel
     await page.getByTestId('data-menu-btn').click();
@@ -463,7 +544,7 @@ test.describe('MoneyWise Launch-Ready E2E Suite', () => {
     fs.mkdirSync(screenshotsDir, { recursive: true });
 
     await page.setViewportSize({ width: 1280, height: 800 });
-    await page.goto('./');
+    await openAppAsVerifiedGuest(page);
     await expect(page.getByTestId('scene-3d-container')).toHaveAttribute(
       'data-webgl-status',
       'active'

@@ -14,7 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import type { AuthUserProfile } from '../../lib/firebaseAuth';
-import type { HumanVerificationPass } from '../../lib/security';
+import type { EntryMode, HumanVerificationPass } from '../../lib/security';
 import { playSfx } from '../../lib/sound';
 import { validateStudentName } from '../../lib/validation';
 import { SecurityPanel } from '../security/SecurityPanel';
@@ -23,6 +23,7 @@ interface HeaderBarProps {
   studentName: string;
   entriesCount: number;
   soundEnabled: boolean;
+  entryMode: EntryMode;
   user: AuthUserProfile | null;
   humanPass: HumanVerificationPass | null;
   onToggleSound: () => void;
@@ -31,16 +32,15 @@ interface HeaderBarProps {
   onExportCsv: () => void;
   onImportJson: (rawJson: string) => { ok: true; count: number } | { ok: false; error: string };
   onClearAllData: () => void;
-  onHumanVerified: (pass: HumanVerificationPass) => void;
-  onClearHumanPass: () => void;
   onUserSignedIn: (user: AuthUserProfile) => void;
-  onUserSignedOut: () => void;
+  onLockAndLogout: () => void;
 }
 
 export function HeaderBar({
   studentName,
   entriesCount,
   soundEnabled,
+  entryMode,
   user,
   humanPass,
   onToggleSound,
@@ -49,10 +49,8 @@ export function HeaderBar({
   onExportCsv,
   onImportJson,
   onClearAllData,
-  onHumanVerified,
-  onClearHumanPass,
   onUserSignedIn,
-  onUserSignedOut,
+  onLockAndLogout,
 }: HeaderBarProps) {
   const [activeDrawer, setActiveDrawer] = useState<'none' | 'data' | 'security'>('none');
   const menuOpen = activeDrawer === 'data';
@@ -212,7 +210,7 @@ export function HeaderBar({
                 {user
                   ? user.displayName.split(' ')[0]
                   : isHumanVerified
-                    ? 'Verified'
+                    ? 'Guest • Verified'
                     : 'Security & Login'}
               </span>
             </button>
@@ -242,15 +240,14 @@ export function HeaderBar({
           </div>
         </div>
 
-        {/* Collapsible Security & Optional Google Sign-In Drawer */}
+        {/* Collapsible Security & Session Drawer */}
         {securityOpen && (
           <SecurityPanel
+            entryMode={entryMode}
             user={user}
             humanPass={humanPass}
-            onHumanVerified={onHumanVerified}
-            onClearHumanPass={onClearHumanPass}
             onUserSignedIn={onUserSignedIn}
-            onUserSignedOut={onUserSignedOut}
+            onLockAndLogout={onLockAndLogout}
           />
         )}
 

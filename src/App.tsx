@@ -19,8 +19,13 @@ import {
   subscribeToAuthState,
 } from './lib/firebaseAuth';
 import {
+  EntryMode,
   HumanVerificationPass,
+  clearEntryMode,
+  clearStoredHumanPass,
+  readEntryMode,
   readStoredHumanPass,
+  saveEntryMode,
   validatePassWithServer,
 } from './lib/security';
 import {
@@ -54,6 +59,7 @@ import { BadgesGrid } from './components/bonus/BadgesGrid';
 import { LocalCoachCard } from './components/bonus/LocalCoachCard';
 import { EntryForm } from './components/entries/EntryForm';
 import { EntryHistoryList } from './components/entries/EntryHistoryList';
+import { AuthEntryGate } from './components/security/AuthEntryGate';
 
 function triggerFileDownload(
   content: string,
@@ -77,8 +83,12 @@ export function App() {
   const [editingEntryId, setEditingEntryId] = useState<string | null>(null);
   const [soundEnabled, setSoundEnabled] = useState<boolean>(() => isSoundEnabled());
   const [user, setUser] = useState<AuthUserProfile | null>(null);
+  const [authChecked, setAuthChecked] = useState(false);
   const [humanPass, setHumanPass] = useState<HumanVerificationPass | null>(() =>
     readStoredHumanPass()
+  );
+  const [entryMode, setEntryMode] = useState<EntryMode | null>(() =>
+    readEntryMode()
   );
   const [lastImpulse, setLastImpulse] =
     useState<MoneyWiseScene3DProps['lastImpulse']>(null);
@@ -99,6 +109,7 @@ export function App() {
     void subscribeToAuthState((nextUser) => {
       if (!active) return;
       setUser(nextUser);
+      setAuthChecked(true);
     }).then((unsub) => {
       if (active) unsubscribe = unsub;
       else unsub();
@@ -109,13 +120,22 @@ export function App() {
     };
   }, []);
 
-  // Revalidate cached Turnstile session pass silently if present
+  // Revalidate cached Turnstile session pass silently on mount; lock back to gate if invalid/expired
   useEffect(() => {
-    if (!humanPass) return;
+    if (!humanPass) {
+      if (entryMode !== null) {
+        clearEntryMode();
+        setEntryMode(null);
+      }
+      return;
+    }
     let active = true;
     void validatePassWithServer(humanPass).then((valid) => {
       if (active && !valid) {
+        clearStoredHumanPass();
+        clearEntryMode();
         setHumanPass(null);
+        setEntryMode(null);
       }
     });
     return () => {
@@ -416,12 +436,71 @@ export function App() {
     }, 320);
   };
 
+  const handleEnterAsGuest = (pass: HumanVerificationPass) => {
+    saveEntryMode('guest');
+    setHumanPass(pass);
+    setEntryMode('guest');
+  };
+
+  const handleEnterWithGoogle = (
+    pass: HumanVerificationPass,
+    signedInUser: AuthUserProfile
+  ) => {
+    saveEntryMode('google');
+    setHumanPass(pass);
+    setEntryMode('google');
+    setUser(signedInUser);
+    if (!state.studentName.trim() && signedInUser.displayName) {
+      handleUpdateStudentName(signedInUser.displayName.slice(0, 40));
+    }
+  };
+
+  const handleLockAndLogout = () => {
+    clearStoredHumanPass();
+    clearEntryMode();
+    setHumanPass(null);
+    setEntryMode(null);
+    setUser(null);
+  };
+
+  const hasValidHumanPass = Boolean(
+    humanPass && humanPass.expiresAt > Date.now()
+  );
+
+  // Avoid flashing the login gate while Firebase restores an active Google session
+  if (hasValidHumanPass && entryMode === 'google' && !authChecked) {
+    return (
+      <div className="flex min-h-screen w-full items-center justify-center bg-[#FBF8F1] p-6 text-[#18181B]">
+        <div className="zine-card bg-white px-6 py-4 text-sm font-extrabold">
+          Checking secure session...
+        </div>
+      </div>
+    );
+  }
+
+  const canEnterApp =
+    hasValidHumanPass &&
+    (entryMode === 'guest' || (entryMode === 'google' && Boolean(user)));
+
+  if (!canEnterApp) {
+    return (
+      <AuthEntryGate
+        soundEnabled={soundEnabled}
+        onToggleSound={handleToggleSound}
+        existingPass={hasValidHumanPass ? humanPass : null}
+        onEnterAsGuest={handleEnterAsGuest}
+        onEnterWithGoogle={handleEnterWithGoogle}
+      />
+    );
+  }
+
   return (
     <div className="min-h-screen w-full overflow-x-hidden bg-[#FBF8F1] text-[#18181B]">
       <HeaderBar
         studentName={state.studentName}
         entriesCount={state.entries.length}
         soundEnabled={soundEnabled}
+        entryMode={entryMode}
         user={user}
         humanPass={humanPass}
         onToggleSound={handleToggleSound}
@@ -430,15 +509,15 @@ export function App() {
         onExportCsv={handleExportCsv}
         onImportJson={handleImportJson}
         onClearAllData={handleClearAllData}
-        onHumanVerified={setHumanPass}
-        onClearHumanPass={() => setHumanPass(null)}
         onUserSignedIn={(signedInUser) => {
+          saveEntryMode('google');
+          setEntryMode('google');
           setUser(signedInUser);
           if (!state.studentName.trim() && signedInUser.displayName) {
             handleUpdateStudentName(signedInUser.displayName.slice(0, 40));
           }
         }}
-        onUserSignedOut={() => setUser(null)}
+        onLockAndLogout={handleLockAndLogout}
       />
 
       <main className="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6">
