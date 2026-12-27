@@ -1,0 +1,19 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "moneywise-security-api",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-27",
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1,
+    "traces": {
+      "enabled": true
+    }
+  },
+  "vars": {
+    "ALLOWED_ORIGINS": "https://vmasprabhas09-cloud.github.io,http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173,http://127.0.0.1:4173",
+    "ALLOWED_ACTIONS": "verify_human,auth_gate",
+    "RATE_LIMIT_MAX": "15",
+    "RATE_LIMIT_WINDOW_MS": "60000"
+  }
+}

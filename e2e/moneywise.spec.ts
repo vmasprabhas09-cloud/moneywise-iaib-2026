@@ -140,6 +140,13 @@ test.describe('MoneyWise Launch-Ready E2E Suite', () => {
 
     await assertNoHorizontalOverflow(page);
 
+    // Verify Security & Login drawer opens cleanly on desktop & mobile without blocking guest access
+    await page.getByTestId('security-menu-btn').click();
+    await expect(page.getByTestId('security-account-panel')).toBeVisible();
+    await expect(page.getByTestId('google-signin-btn')).toBeVisible();
+    await assertNoHorizontalOverflow(page);
+    await page.getByTestId('security-menu-btn').click();
+
     // Mobile 390x844 responsiveness & active WebGL canvas
     await page.setViewportSize({ width: 390, height: 844 });
     await assertNoHorizontalOverflow(page);

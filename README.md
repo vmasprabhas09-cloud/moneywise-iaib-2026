@@ -50,6 +50,11 @@ Students managing pocket money, canteen snacks, bus passes, study supplies, and 
 - **Zero-Dependency Web Audio SFX (`src/lib/sound.ts`)**: Synthesized crisp mechanical click, toggle switch, bright coin chime (`Money In`), soft wooden drop (`Money Out`), save confirmation, paper-swipe delete, gentle error bump, glass jar clink, and milestone arpeggio. Unlocks strictly on first user gesture, respects `prefers-reduced-motion` when unset, and saves mute preference in `moneywise:v1:sound`.
 - **Data & Backup Drawer**: Set an optional display name, download a full **JSON backup** or **CSV spreadsheet**, restore a validated **JSON backup** (supports both `v2` and `v1`), or reset everything with a safe 2-step **Clear All Data** confirmation.
 
+### Security, Anti-Bot Protection & Optional Google Sign-In
+- **Cloudflare Turnstile + Dedicated Security Worker (`worker/src/index.js`)**: Deployed at `https://moneywise-security-api.vmasprabhas09.workers.dev` (public sitekey `0x4AAAAAAHEDtslpxUUp3s1p`; server secrets stored exclusively in Cloudflare Worker secrets). Enforces canonical server-side `siteverify`, strict `Origin`/CORS allowlist, hostname-to-origin replay protection, per-IP sliding-window rate limiting (`429 + Retry-After`), honeypot traps, bounded payload size (`4 KB`), and short-lived HMAC-SHA256 session passes (`15 min` TTL).
+- **Optional Google Sign-In (`src/lib/firebaseAuth.ts`)**: Keeps **Guest / Local mode immediately open** (preserving IAIB 2026 incognito access rules) while allowing Turnstile-gated Google Sign-In via Firebase Authentication once `VITE_FIREBASE_*` public config is linked (see `.env.example`).
+- **Browser & Export Hardening**: Strict **Content Security Policy (CSP)** and referrer policy in `index.html`, HTTP security headers in `public/_headers` & `netlify.toml`, **CWE-1236 CSV formula-injection neutralization**, prototype-pollution & 2 MB / 5,000-entry guards on JSON backup imports, plus honeypot & burst-throttle checks on entry submissions.
+
 ### Interactive 3D WebGL Savings Vault
 - Built with vanilla **Three.js + OrbitControls** inside a responsive container (`360px` desktop, `280px` mobile) with graceful SVG fallback if WebGL is unavailable.
 - Features a student desk mat, glass savings jar, golden coin stack scaled to goal progress (`0–16` coins), status ring colored by monthly budget health (cobalt blue when unset), raycast hover/click bounce with glass clink sound, **Reset View** & **Spin Jar** buttons, and live transaction impulse animations.
@@ -84,6 +89,8 @@ Students managing pocket money, canteen snacks, bus passes, study supplies, and 
 | **Typography** | Google Fonts (`Fraunces`, `Plus Jakarta Sans`, `JetBrains Mono`) | Editorial display headings, legible UI copy, and tabular rupee figures |
 | **3D Graphics** | Three.js `^0.170.0` (`@types/three`) + `OrbitControls` | Interactive 3D WebGL desk jar, coin stack, raycasting, and impulse animations |
 | **Audio** | Browser Web Audio API (`src/lib/sound.ts`) | Zero-dependency procedural clicking, coin chime, jar clink, and feedback SFX |
+| **Security & Anti-Bot** | Cloudflare Turnstile + Cloudflare Workers (`worker/src/index.js`) | Managed bot verification, server-side `siteverify`, CORS/hostname binding, rate limiting, HMAC passes |
+| **Optional Auth** | Firebase Authentication (`firebase` Web SDK) | Optional Turnstile-gated Google Sign-In when `VITE_FIREBASE_*` env vars are configured |
 | **Icons** | Lucide React `^0.460.0` | Crisp UI icons across KPI cards, sound toggle, backup drawer, alerts, and ledger actions |
 | **Unit Testing** | Vitest `^3.0.0` | Deterministic unit tests for date math, INR formatting, validation, backups, migration, sound prefs, alerts, streaks, and coach logic |
 | **E2E & Visual Testing** | Playwright `^1.49.0` (`@playwright/test`) | Headless browser tests for clean launch, persistence, backups, validation, sound toggle, WebGL status, desktop/mobile overflow, and screenshots |

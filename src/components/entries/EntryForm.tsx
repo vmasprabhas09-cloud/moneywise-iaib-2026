@@ -8,6 +8,7 @@ import {
   ValidatedEntryInput,
 } from '../../types/moneywise';
 import { getTodayIsoDate } from '../../lib/date';
+import { allowClientAction } from '../../lib/security';
 import { playSfx } from '../../lib/sound';
 import { validateEntryInput } from '../../lib/validation';
 
@@ -43,6 +44,7 @@ export function EntryForm({
     editingEntry ? String(editingEntry.amount) : ''
   );
   const [note, setNote] = useState<string>(editingEntry?.note ?? '');
+  const [honeypot, setHoneypot] = useState<string>('');
   const [error, setError] = useState<string | null>(null);
 
   const categoryOptions = useMemo(() => {
@@ -67,6 +69,19 @@ export function EntryForm({
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+
+    // Anti-bot honeypot trap (hidden field humans never fill)
+    if (honeypot.trim().length > 0) {
+      playSfx('error');
+      setError('Automated submission blocked.');
+      return;
+    }
+
+    // Gentle client-side anti-flood throttle
+    if (!allowClientAction('entry-submit', 200)) {
+      return;
+    }
+
     const result = validateEntryInput({
       date,
       type,
@@ -280,6 +295,19 @@ export function EntryForm({
             {error}
           </p>
         )}
+
+        <div aria-hidden="true" className="hidden">
+          <label htmlFor="entry-website-trap">Leave blank</label>
+          <input
+            id="entry-website-trap"
+            type="text"
+            name="website"
+            tabIndex={-1}
+            autoComplete="off"
+            value={honeypot}
+            onChange={(e) => setHoneypot(e.target.value)}
+          />
+        </div>
 
         <div className="flex flex-wrap items-center gap-2.5 pt-1">
           <button

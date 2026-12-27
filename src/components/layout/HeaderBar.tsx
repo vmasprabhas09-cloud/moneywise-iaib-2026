@@ -5,39 +5,59 @@ import {
   Download,
   FileSpreadsheet,
   Lock,
+  Shield,
+  ShieldCheck,
   Trash2,
   Upload,
   Volume2,
   VolumeX,
   X,
 } from 'lucide-react';
+import type { AuthUserProfile } from '../../lib/firebaseAuth';
+import type { HumanVerificationPass } from '../../lib/security';
 import { playSfx } from '../../lib/sound';
 import { validateStudentName } from '../../lib/validation';
+import { SecurityPanel } from '../security/SecurityPanel';
 
 interface HeaderBarProps {
   studentName: string;
   entriesCount: number;
   soundEnabled: boolean;
+  user: AuthUserProfile | null;
+  humanPass: HumanVerificationPass | null;
   onToggleSound: () => void;
   onUpdateStudentName: (nextName: string) => void;
   onExportJson: () => void;
   onExportCsv: () => void;
   onImportJson: (rawJson: string) => { ok: true; count: number } | { ok: false; error: string };
   onClearAllData: () => void;
+  onHumanVerified: (pass: HumanVerificationPass) => void;
+  onClearHumanPass: () => void;
+  onUserSignedIn: (user: AuthUserProfile) => void;
+  onUserSignedOut: () => void;
 }
 
 export function HeaderBar({
   studentName,
   entriesCount,
   soundEnabled,
+  user,
+  humanPass,
   onToggleSound,
   onUpdateStudentName,
   onExportJson,
   onExportCsv,
   onImportJson,
   onClearAllData,
+  onHumanVerified,
+  onClearHumanPass,
+  onUserSignedIn,
+  onUserSignedOut,
 }: HeaderBarProps) {
-  const [menuOpen, setMenuOpen] = useState(false);
+  const [activeDrawer, setActiveDrawer] = useState<'none' | 'data' | 'security'>('none');
+  const menuOpen = activeDrawer === 'data';
+  const securityOpen = activeDrawer === 'security';
+  const isHumanVerified = Boolean(humanPass && humanPass.expiresAt > Date.now());
   const [nameDraft, setNameDraft] = useState(studentName);
   const [nameSaved, setNameSaved] = useState(false);
   const [statusMessage, setStatusMessage] = useState<{
@@ -164,12 +184,47 @@ export function HeaderBar({
 
             <button
               type="button"
+              data-testid="security-menu-btn"
+              aria-expanded={securityOpen}
+              aria-controls="security-account-panel"
+              onClick={() => {
+                playSfx('click');
+                setActiveDrawer((prev) => (prev === 'security' ? 'none' : 'security'));
+                setConfirmClear(false);
+                setStatusMessage(null);
+              }}
+              className={`zine-btn inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-extrabold text-[#18181B] sm:text-sm ${
+                securityOpen
+                  ? 'bg-[#B8F26B]'
+                  : isHumanVerified || user
+                    ? 'bg-[#F4FCE8] hover:bg-[#B8F26B]'
+                    : 'bg-white hover:bg-[#F3EFE4]'
+              }`}
+            >
+              {securityOpen ? (
+                <X className="h-4 w-4 shrink-0" aria-hidden="true" />
+              ) : isHumanVerified || user ? (
+                <ShieldCheck className="h-4 w-4 shrink-0 text-[#15803D]" aria-hidden="true" />
+              ) : (
+                <Shield className="h-4 w-4 shrink-0" aria-hidden="true" />
+              )}
+              <span>
+                {user
+                  ? user.displayName.split(' ')[0]
+                  : isHumanVerified
+                    ? 'Verified'
+                    : 'Security & Login'}
+              </span>
+            </button>
+
+            <button
+              type="button"
               data-testid="data-menu-btn"
               aria-expanded={menuOpen}
               aria-controls="data-backup-panel"
               onClick={() => {
                 playSfx('click');
-                setMenuOpen((prev) => !prev);
+                setActiveDrawer((prev) => (prev === 'data' ? 'none' : 'data'));
                 setConfirmClear(false);
                 setStatusMessage(null);
               }}
@@ -186,6 +241,18 @@ export function HeaderBar({
             </button>
           </div>
         </div>
+
+        {/* Collapsible Security & Optional Google Sign-In Drawer */}
+        {securityOpen && (
+          <SecurityPanel
+            user={user}
+            humanPass={humanPass}
+            onHumanVerified={onHumanVerified}
+            onClearHumanPass={onClearHumanPass}
+            onUserSignedIn={onUserSignedIn}
+            onUserSignedOut={onUserSignedOut}
+          />
+        )}
 
         {/* Collapsible Data & Backup Drawer */}
         {menuOpen && (

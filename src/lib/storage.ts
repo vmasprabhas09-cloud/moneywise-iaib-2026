@@ -6,6 +6,12 @@ import {
   ValidationResult,
 } from '../types/moneywise';
 import { round2 } from './currency';
+import {
+  MAX_BACKUP_FILE_BYTES,
+  MAX_IMPORT_ENTRIES,
+  safeJsonParse,
+  sanitizeCsvTextCell,
+} from './security';
 import { isValidIsoDate } from './validation';
 
 export const STORAGE_KEY = 'moneywise:v2:state';
@@ -160,7 +166,7 @@ function isValidStoredStateV2(raw: unknown): raw is MoneyWiseState {
   if (typeof obj.studentName !== 'string' || obj.studentName.length > 40) {
     return false;
   }
-  if (!Array.isArray(obj.entries) || !obj.entries.every(isValidEntryRecord)) {
+  if (!Array.isArray(obj.entries) || obj.entries.length > MAX_IMPORT_ENTRIES || !obj.entries.every(isValidEntryRecord)) {
     return false;
   }
   if (obj.goal !== null && !isValidGoalRecord(obj.goal)) {
@@ -181,7 +187,7 @@ function isValidLegacyStateV1(raw: unknown): raw is LegacyMoneyWiseStateV1 {
   if (typeof obj.studentName !== 'string' || obj.studentName.trim().length === 0) {
     return false;
   }
-  if (!Array.isArray(obj.entries) || !obj.entries.every(isValidEntryRecord)) {
+  if (!Array.isArray(obj.entries) || obj.entries.length > MAX_IMPORT_ENTRIES || !obj.entries.every(isValidEntryRecord)) {
     return false;
   }
   if (!isValidGoalRecord(obj.goal)) return false;
@@ -331,12 +337,18 @@ export function parseBackupJson(rawJson: string): ValidationResult<MoneyWiseStat
   if (typeof rawJson !== 'string' || rawJson.trim().length === 0) {
     return { ok: false, error: 'Backup file is empty.' };
   }
+  if (rawJson.length > MAX_BACKUP_FILE_BYTES) {
+    return { ok: false, error: 'Backup file exceeds the 2 MB safety limit.' };
+  }
 
   let parsed: unknown;
   try {
-    parsed = JSON.parse(rawJson);
+    parsed = safeJsonParse(rawJson);
   } catch {
-    return { ok: false, error: 'Invalid JSON file. Choose a valid MoneyWise backup.' };
+    return {
+      ok: false,
+      error: 'Invalid or unsafe JSON file. Choose a valid MoneyWise backup.',
+    };
   }
 
   if (isValidStoredStateV2(parsed)) {
@@ -363,8 +375,9 @@ export function parseBackupJson(rawJson: string): ValidationResult<MoneyWiseStat
   };
 }
 
-function escapeCsvCell(value: string | number): string {
-  const str = String(value);
+function escapeCsvCell(value: string | number, isText = true): string {
+  const raw = String(value);
+  const str = isText ? sanitizeCsvTextCell(raw) : raw;
   if (/[",\r\n]/.test(str)) {
     return `"${str.replace(/"/g, '""')}"`;
   }
@@ -372,16 +385,16 @@ function escapeCsvCell(value: string | number): string {
 }
 
 /**
- * Exports ledger entries newest-first to RFC-4180 CSV.
+ * Exports ledger entries newest-first to RFC-4180 CSV with formula-injection neutralization.
  */
 export function exportEntriesToCsv(entries: readonly TransactionEntry[]): string {
   const header = ['Date', 'Type', 'Category', 'Amount (INR)', 'Note'];
   const sorted = sortEntriesNewestFirst(entries);
   const rows = sorted.map((entry) => [
-    escapeCsvCell(entry.date),
+    escapeCsvCell(entry.date, false),
     escapeCsvCell(entry.type === 'in' ? 'Money In' : 'Money Out'),
     escapeCsvCell(entry.category),
-    escapeCsvCell(round2(entry.amount).toFixed(2)),
+    escapeCsvCell(round2(entry.amount).toFixed(2), false),
     escapeCsvCell(entry.note),
   ]);
 

@@ -15,6 +15,15 @@ import { analyzeWithLocalCoach } from './lib/coach';
 import { round2 } from './lib/currency';
 import { getTodayIsoDate } from './lib/date';
 import {
+  AuthUserProfile,
+  subscribeToAuthState,
+} from './lib/firebaseAuth';
+import {
+  HumanVerificationPass,
+  readStoredHumanPass,
+  validatePassWithServer,
+} from './lib/security';
+import {
   isSoundEnabled,
   playSfx,
   setSoundEnabled as persistSoundEnabled,
@@ -67,6 +76,10 @@ export function App() {
   const [filter, setFilter] = useState<EntryFilter>(DEFAULT_ENTRY_FILTER);
   const [editingEntryId, setEditingEntryId] = useState<string | null>(null);
   const [soundEnabled, setSoundEnabled] = useState<boolean>(() => isSoundEnabled());
+  const [user, setUser] = useState<AuthUserProfile | null>(null);
+  const [humanPass, setHumanPass] = useState<HumanVerificationPass | null>(() =>
+    readStoredHumanPass()
+  );
   const [lastImpulse, setLastImpulse] =
     useState<MoneyWiseScene3DProps['lastImpulse']>(null);
 
@@ -78,6 +91,39 @@ export function App() {
   useEffect(() => {
     saveState(state);
   }, [state]);
+
+  // Observe optional Firebase Auth state (no-op if VITE_FIREBASE_* not set)
+  useEffect(() => {
+    let unsubscribe: () => void = () => {};
+    let active = true;
+    void subscribeToAuthState((nextUser) => {
+      if (!active) return;
+      setUser(nextUser);
+    }).then((unsub) => {
+      if (active) unsubscribe = unsub;
+      else unsub();
+    });
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, []);
+
+  // Revalidate cached Turnstile session pass silently if present
+  useEffect(() => {
+    if (!humanPass) return;
+    let active = true;
+    void validatePassWithServer(humanPass).then((valid) => {
+      if (active && !valid) {
+        setHumanPass(null);
+      }
+    });
+    return () => {
+      active = false;
+    };
+    // Only validate once on mount for an existing cached pass
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Unlock Web Audio cleanly on first user gesture anywhere in the app
   useEffect(() => {
@@ -376,12 +422,23 @@ export function App() {
         studentName={state.studentName}
         entriesCount={state.entries.length}
         soundEnabled={soundEnabled}
+        user={user}
+        humanPass={humanPass}
         onToggleSound={handleToggleSound}
         onUpdateStudentName={handleUpdateStudentName}
         onExportJson={handleExportJson}
         onExportCsv={handleExportCsv}
         onImportJson={handleImportJson}
         onClearAllData={handleClearAllData}
+        onHumanVerified={setHumanPass}
+        onClearHumanPass={() => setHumanPass(null)}
+        onUserSignedIn={(signedInUser) => {
+          setUser(signedInUser);
+          if (!state.studentName.trim() && signedInUser.displayName) {
+            handleUpdateStudentName(signedInUser.displayName.slice(0, 40));
+          }
+        }}
+        onUserSignedOut={() => setUser(null)}
       />
 
       <main className="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6">

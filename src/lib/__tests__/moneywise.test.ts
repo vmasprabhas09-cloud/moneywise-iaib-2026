@@ -42,6 +42,13 @@ import {
   setSoundEnabled,
 } from '../sound';
 import {
+  MAX_BACKUP_FILE_BYTES,
+  __resetThrottlesForTests,
+  allowClientAction,
+  safeJsonParse,
+  sanitizeCsvTextCell,
+} from '../security';
+import {
   LegacyMoneyWiseStateV1,
   MoneyWiseState,
   TransactionEntry,
@@ -550,5 +557,42 @@ describe('sound preference & safe playback', () => {
     // Node test env lacks window.AudioContext — playSfx must return false safely without throwing
     expect(() => playSfx('click')).not.toThrow();
     expect(playSfx('click')).toBe(false);
+  });
+});
+
+describe('anti-bot & data security hardening', () => {
+  it('blocks prototype-pollution keys and oversized backups during JSON import', () => {
+    expect(() => safeJsonParse('{"__proto__":{"polluted":true}}')).toThrow();
+    expect(() => safeJsonParse('{"constructor":{"prototype":{}}}')).toThrow();
+    expect(parseBackupJson('{"__proto__":{"admin":true}}').ok).toBe(false);
+    expect(parseBackupJson('a'.repeat(MAX_BACKUP_FILE_BYTES + 10)).ok).toBe(false);
+  });
+
+  it('neutralizes spreadsheet formula injection (CWE-1236) in exported CSV cells', () => {
+    expect(sanitizeCsvTextCell('=SUM(A1:A5)')).toBe("'=SUM(A1:A5)");
+    expect(sanitizeCsvTextCell('+cmd|calc')).toBe("'+cmd|calc");
+    expect(sanitizeCsvTextCell('@evil')).toBe("'@evil");
+    expect(sanitizeCsvTextCell('Normal canteen note')).toBe('Normal canteen note');
+
+    const csv = exportEntriesToCsv([
+      {
+        id: 'sec-1',
+        date: '2026-05-12',
+        type: 'out',
+        category: 'Food & Snacks',
+        amount: 50,
+        note: '=HYPERLINK("https://evil.example")',
+        createdAt: 1,
+        updatedAt: 1,
+      },
+    ]);
+    expect(csv).toContain(`"'=HYPERLINK(""https://evil.example"")"`);
+  });
+
+  it('throttles rapid scripted submission bursts cleanly', () => {
+    __resetThrottlesForTests();
+    expect(allowClientAction('test-submit', 500)).toBe(true);
+    expect(allowClientAction('test-submit', 500)).toBe(false);
+    expect(allowClientAction('other-bucket', 500)).toBe(true);
   });
 });
